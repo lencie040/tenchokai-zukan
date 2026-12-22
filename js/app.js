@@ -112,10 +112,14 @@
   };
   const elementChips = (c) => c.elements.map((e) => h('span', { class: 'el', style: { '--c': elementOf(e).base } }, elementIcon(e), e));
 
-  // 絵：軽量版 → images/ のPNG → ゲームのイラスト置き場 → 「？」の順にためす
+  // 軽い絵のURL。描き直すと印（mark）が変わるので、前の絵がブラウザに残っていても新しいほうが出る
+  const light = (c, kind) => {
+    const mark = SNAPSHOT.images[c.no];
+    return mark && `images/${kind === 'thumb' ? 'thumb/' : ''}${c.no}.webp?${mark}`;
+  };
+  // 絵：軽い絵 → images/ のPNG → ゲームのイラスト置き場 → 「？」の順にためす
   function art(c, kind, props = {}) {
-    const has = SNAPSHOT.images.includes(c.no);
-    const tries = [has && `images/${kind === 'thumb' ? 'thumb/' : ''}${c.no}.webp`, `images/${c.no}.png`, `${CFG.artFolder}${c.no}.png`].filter(Boolean);
+    const tries = [light(c, kind), `images/${c.no}.png`, `${CFG.artFolder}${c.no}.png`].filter(Boolean);
     const img = h('img', { class: 'art', alt: '', decoding: 'async', loading: kind === 'thumb' ? 'lazy' : false, draggable: 'false', ...props });
     img.addEventListener('error', () => {
       if (tries.length) img.src = tries.shift();
@@ -459,9 +463,9 @@
 
     const thumb = art(c, 'thumb', { loading: 'eager' });
     const stage = h('div', { class: 'stage', style: tint(c) }, h('div', { class: 'dial', 'aria-hidden': 'true' }), h('span', { class: 'moon' }), perch(), thumb);
-    if (SNAPSHOT.images.includes(c.no)) { // まず小さい絵を出し、大きい絵が届いたら入れ替える
+    if (light(c)) { // まず小さい絵を出し、大きい絵が届いたら入れ替える
       const full = new Image();
-      full.src = `images/${c.no}.webp`;
+      full.src = light(c);
       full.decode().then(() => { thumb.src = full.src; }, () => {});
     }
 

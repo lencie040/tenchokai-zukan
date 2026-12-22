@@ -1,0 +1,48 @@
+# images/ にPNGが置かれたら、軽い絵（WebP）を作って公開し直します。
+name: 絵を軽くする
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'images/*.png'
+      - 'images/*.PNG'
+      - 'tools/update.mjs'
+      - '.github/workflows/light-images.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write # 軽くした絵を main に入れる
+  pages: write # 公開し直すようにたのむ
+
+concurrency: light-images # 続けて置かれても、1つずつ順番に
+
+jobs:
+  light:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+      - name: 変換の道具を入れる
+        run: sudo apt-get update -qq && sudo apt-get install -yqq --no-install-recommends webp ffmpeg
+      - name: 絵を軽くする
+        id: light
+        continue-on-error: true # 読めない絵があっても、ほかの絵は公開する
+        run: node tools/update.mjs
+      - name: main に入れて公開する
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MADE: ${{ steps.light.outputs.made }}
+        run: |
+          git add images data/snapshot.js
+          if git diff --cached --quiet; then echo '変わったものはありません'; exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if [ -n "$MADE" ]; then git commit -qm "絵を軽くしました（$MADE）"; else git commit -qm 'シートの控えを新しくしました'; fi
+          git push origin "HEAD:$GITHUB_REF_NAME" || { git pull --rebase origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME"; }
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent
+      - name: 読めない絵があったら知らせる
+        if: steps.light.outcome == 'failure'
+        run: echo '読めない絵がありました。上の「絵を軽くする」を見てください。'; exit 1
