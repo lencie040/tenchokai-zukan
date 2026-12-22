@@ -14,7 +14,7 @@
   const RULE = {
     time: 30,         // 戦う時間（秒）
     foe: 30,          // 標準の敵が1秒に与えるダメージ。ゲームのLv10の敵と同じくらい
-    hitInterval: 1,   // 被弾で更新する効果のための標準の敵の攻撃間隔（秒）
+    hitInterval: 1,   // 標準の敵が攻撃してくる間隔（秒）。「攻撃を受けた時」の効果が出る回数に使う
     foeRange: 10,     // 標準の敵の射程（m）
     foeSpeed: 5.5,    // 標準の敵の移動速度（m/秒）。素早さ60のキャラと同じ
     foeStun: 2,       // 標準の敵が30秒のあいだに使うスタンの長さ（秒）
@@ -71,7 +71,7 @@
     if (powers.length) {
       e.power = powers.reduce((a, b) => a + b, 0);
       const count = find(s, '弾幕?を?' + N + '(?:つ|個|発)') ?? find(s, N + '(?:発|連射|連撃|連続|ヒット|回攻撃|回ヒット)');
-      const stream = find(s, N + '秒間?(?:放|照射|浴びせ|撃ち続け|攻撃し続け|発射)');
+      const stream = find(s, N + '秒(?:の)?間?(?:放|照射|浴びせ|撃ち続け|攻撃し続け|発射)') ?? find(s, N + '秒(?:の)?間[^。]*?(?:照射|(?:放ち|撃ち|浴びせ|攻撃し|発射し)続け)');
       e.hits = count ?? (/弾幕/.test(s) ? RULE.barrage : stream ? Math.floor(stream / RULE.tick + 1e-9) : 1);
       e.hitsWhy = count ? '' : /弾幕/.test(s) ? '弾幕' : stream ? stream + '秒間' : '';
       if (stream) e.stream = stream;
@@ -116,15 +116,18 @@
     e.body = boost('最大HP|最大体力|体力');
     e.rapid = boost('攻撃速度');
     e.attack = boost('攻撃力|与えるダメージ|与ダメージ');
-    if (/攻撃力/.test(s) && !e.attack) {
+    if (/攻撃力(?!デバフ)/.test(s) && !e.attack) {
       const steps = every(s, '[*x×]' + N).concat(every(s, N + '倍'));
       if (steps.length) e.attack = (Math.min(...steps) + Math.max(...steps)) / 2; // だんだん上がるものは真ん中の値
     }
     if (e.speed || e.attack || e.cut || e.armor || e.body || e.rapid || e.healWhen === 'second') {
       e.lasts = find(s, N + '秒(?:の)?間(?!アクティブ|スキル|攻撃し|使)') ?? undefined;
-      if (/(?:攻撃|ダメージ)を受けた(?:時|とき|際|ら)|被弾時/.test(s)) e.onDamage = true;
     }
-    if (e.power) e.charge = find(s, N + '秒(?:の間|間)?(?:[^。、「」0-9]+を(?:溜め|ため))?チャージ') ?? undefined;
+    // 何をきっかけに出る効果か
+    e.when = /(?:攻撃|ダメージ)を受け(?:た|る)(?:時|とき|際|ら|たび|と)|被弾/.test(s) ? 'damage'
+      : /(?:攻撃|弾)[^。]{0,6}?(?:ヒット|命中|当た|当て)[^。]{0,3}?(?:時|とき|たび|際|と)|攻撃(?:する|した)?(?:時|とき|たび|際)/.test(s) ? 'hit'
+        : /スキル[^。]{0,4}?(?:発動|使|打|撃)[^。]{0,3}?(?:時|とき|たび|際|と)/.test(s) ? 'skill' : undefined;
+    if (e.power) e.charge = find(s, N + '秒(?:の)?間?(?:[^。、「」0-9]+を)?(?:溜め|ため|チャージ)') ?? undefined;
     const again = find(s, N + '%の確率で[^。]*?(?:もう一回|もう1回|再度|再び|連続で)');
     if (again) e.again = again / 100;
     const chance = again ? null : find(s, N + '%の確率');
@@ -143,17 +146,17 @@
       const sec = seconds(line);
       if (hit && sec) {
         e.control = sec * hit[2]; e.controlName = hit[1]; e.controlSec = sec;
-        e.controlOnHit = /攻撃[^。]*?(?:ヒット|命中|当た|当て|時|する)/.test(line);
       }
     }
-    const down = find(s, '(?:敵|相手)の攻撃力(?:を|が)?' + N + '%');
+    const weak = find(s, '(?:敵|相手)の攻撃力(?:を|が)?' + N + '%'), times = find(s, '攻撃力デバフ[(]?' + N + '倍');
+    const down = weak ?? (times !== null && times < 1 ? Math.round((1 - times) * 100) : 0);
     if (down) { e.control = (e.control || 0) + (seconds(s) ?? RULE.lasting) * down / 100; e.controlName ??= '攻撃力ダウン'; e.controlSec ??= seconds(s) ?? RULE.lasting; }
 
     // 専用武器を手に入れる
     if (/武器/.test(s) && /手に|獲得|入手/.test(s)) e.grant = find(s, N + '(?:つ|個|本|枚)') ?? 1;
 
     for (const k of Object.keys(e)) if (e[k] === undefined || e[k] === null || e[k] === false) delete e[k];
-    return { ...skill, effects: e, unread: !Object.keys(e).some((k) => k !== 'chance' && k !== 'pinch' && k !== 'range') };
+    return { ...skill, effects: e, unread: !Object.keys(e).some((k) => !['chance', 'pinch', 'range', 'when'].includes(k)) };
   }
 
   const SLOTS = [
@@ -192,15 +195,18 @@
     const giver = ['special', 'active'].find((k) => fx(k).grant);
     uses.weapon = skill.weapon ? (giver ? uses[giver] * fx(giver).grant : T * haste / RULE.cooldown.special) : 0;
 
+    // パッシブは、きっかけの回数だけ出る。ほかは使った回数
+    const fires = { hit: T / interval, damage: T / RULE.hitInterval, skill: uses.active }[fx('passive').when] ?? 1;
+    const count = (key) => (key === 'passive' ? fires : uses[key]);
+
+    // 敵の攻撃を止める効果が「攻撃を受けた時」に出るなら、止めているあいだは次のきっかけが来ない
+    const stops = (key, sec) => (key === 'passive' && fx(key).when === 'damage'
+      ? T / (RULE.hitInterval / odds(key) + sec) : count(key) * odds(key));
+
     // 効果が30秒のうちどれだけ続くか。確率やピンチのときだけの効果は、そのぶん減らす
     const odds = (key) => (fx(key).chance ?? 1) * (fx(key).pinch ? 0.5 : 1);
-    const share = (key) => {
-      const e = fx(key);
-      if (key === 'passive' && !e.lasts) return odds(key);
-      // 被弾時バフは次の被弾で残り時間だけを更新し、倍率を重ねない。
-      const triggers = key === 'passive' && e.onDamage ? T / RULE.hitInterval : uses[key];
-      return odds(key) * Math.min(1, triggers * (e.lasts || RULE.lasting) / T);
-    };
+    const share = (key) => (key === 'passive' && !fx(key).lasts ? odds(key) // 続けて出たら残り時間だけが延び、倍率は重ならない
+      : Math.min(fx(key).pinch ? 0.5 : 1, count(key) * odds(key) * (fx(key).lasts || RULE.lasting) / T));
 
     // 攻撃力と攻撃速度の上乗せ（効いている時間でならす）
     let atkF = 0.6 + st.atk / 100, rapid = 1;
@@ -215,18 +221,19 @@
     const add = (part, from, label, how, value) => { if (value > 0.5) lines.push({ part, from, label, how, value }); };
 
     // ---- 火力 ----
-    const locked = SLOTS.reduce((t, { key }) => t + (fx(key).selfLock || fx(key).charge || 0) * (uses[key] || 0), 0);
-    const lockType = SLOTS.some(({ key }) => fx(key).charge) ? 'チャージで' : '硬直';
+    const rests = [['硬直', 'selfLock'], ['チャージ', 'charge']] // 通常攻撃ができない時間
+      .map(([name, k]) => [name, SLOTS.reduce((t, { key }) => t + (fx(key)[k] || 0) * uses[key], 0)]).filter(([, sec]) => sec > 0);
+    const locked = rests.reduce((t, [, sec]) => t + sec, 0);
     const swings = Math.max(0, T - locked) / interval * rapid;
     add('attack', 'stat', '通常攻撃',
-      `攻撃力${st.atk}・素早さ${st.spd} → 1回${r1(RULE.basicPower * atkF)}ダメージを${r1(swings)}回${locked ? `（${lockType}${r1(locked)}秒を引く）` : ''}${boosts.length ? '。' + boosts.join('、') : ''}`,
+      `攻撃力${st.atk}・素早さ${st.spd} → 1回${r1(RULE.basicPower * atkF)}ダメージを${r1(swings)}回${rests.length ? `（${rests.map(([name, sec]) => name + r1(sec) + '秒').join('と')}を引く）` : ''}${boosts.length ? '。' + boosts.join('、') : ''}`,
       RULE.basicPower * atkF * swings);
     let hits = swings;
     let dealt = RULE.basicPower * atkF * swings;
     for (const { key } of SLOTS) {
       const e = fx(key);
       if (!e.power) continue;
-      const n = Math.min(uses[key], T / (e.stream || 1e-9)); // 長く放つ攻撃は、合わせて30秒ぶんまで
+      const n = Math.min(count(key), T / (e.stream || 1e-9)); // 長く放つ攻撃は、合わせて30秒ぶんまで
       const v = e.power * e.hits * atkF * n * odds(key);
       hits += e.hits * n; dealt += v;
       add('attack', key, title(key),
@@ -235,26 +242,40 @@
 
     // ---- 耐久 ----
     add('guard', 'stat', '体力と防御力', `体力${st.hp} → HP${maxHp}、防御力${st.def} → ${r2(tough)}倍かたい`, maxHp * tough);
+    // 防御アップと被ダメージ減。このかたさは、回復した体力やシールドにも効く
+    let solid = tough;
+    const span = (key) => (share(key) < 1 ? `（${T}秒のうち${r1(share(key) * T)}秒ぶん）` : '');
     for (const { key } of SLOTS) {
-      const e = fx(key), n = uses[key];
+      const { armor, lasts, when } = fx(key);
+      if (!(armor > 1)) continue;
+      const up = st.def * (armor - 1) / 100 * share(key);
+      const renew = key === 'passive' && lasts && when ? `（${{ damage: '攻撃を受ける', hit: '攻撃が当たる', skill: 'スキルを使う' }[when]}たびに${lasts}秒間）` : '';
+      add('guard', key, title(key), `防御力${r2(armor)}倍${renew}${span(key)}`, maxHp * up);
+      solid += up;
+    }
+    for (const { key } of SLOTS) {
+      if (!fx(key).cut) continue;
+      const k = 1 / (1 - Math.min(90, fx(key).cut) / 100 * share(key));
+      add('guard', key, title(key), `受けるダメージ${fx(key).cut}%減${span(key)}`, maxHp * solid * (k - 1));
+      solid *= k;
+    }
+    const firm = `かたさ${r2(solid)}倍${solid > tough ? '（守りの強化こみ）' : ''}`;
+    for (const { key } of SLOTS) {
+      const e = fx(key), n = count(key);
       if (e.heal) {
         const one = e.healRate ? maxHp * e.heal / 100 : e.heal;
         const times = e.healWhen === 'hit' ? hits : e.healWhen === 'once' ? 1
-          : e.healWhen === 'second' ? (key === 'passive' ? T : n * (e.lasts || RULE.lasting))
+          : e.healWhen === 'second' ? (key === 'passive' && !e.lasts ? T : Math.min(T, n * (e.lasts || RULE.lasting)))
             : e.healWhen === 'every' ? T / e.healEach : n;
-        const raw = one * times * odds(key) * tough, capped = Math.min(raw, foeTotal);
-        const when = { hit: '攻撃が当たるたび', once: '条件つきなので30秒に1回', second: key === 'passive' ? '毎秒' : `毎秒 × ${e.lasts || RULE.lasting}秒 × ${r1(n)}回`, every: `${e.healEach}秒ごと`, use: '使うたび' }[e.healWhen];
-        add('guard', key, title(key), `HP${r1(one)}回復（${when}）${capped < raw ? `。${T}秒で受ける${foeTotal}ダメージぶんまで` : ` × かたさ${r2(tough)}倍`}`, capped);
+        const raw = one * times * odds(key) * solid, capped = Math.min(raw, foeTotal);
+        const when = { hit: '攻撃が当たるたび', once: '条件つきなので30秒に1回', second: times < T ? `毎秒、${T}秒のうち${r1(times)}秒` : '毎秒', every: `${e.healEach}秒ごと`, use: `${r1(n)}回` }[e.healWhen];
+        add('guard', key, title(key), `HP${r1(one)}回復（${when}）${capped < raw ? `。${T}秒で受ける${foeTotal}ダメージぶんまで` : ` × ${firm}`}`, capped);
       }
-      if (e.drain) add('guard', key, title(key), `与えたダメージの${e.drain}%を回復`, Math.min(foeTotal, dealt * e.drain / 100 * tough));
-      if (e.revive) add('guard', key, title(key), `HP${Math.round(e.revive * 100)}%（${Math.round(maxHp * e.revive)}）で1回復活 × かたさ${r2(tough)}倍`, maxHp * e.revive * tough);
-      if (e.immune) add('guard', key, title(key), `${e.immune}秒ダメージを受けない × ${r1(n)}回`, Math.min(T, e.immune * n) * RULE.foe);
-      const span = share(key) < 1 ? `（30秒のうち${r1(share(key) * T)}秒ぶん）` : '';
-      if (e.cut) add('guard', key, title(key), `受けるダメージ${e.cut}%減${span}`, maxHp * tough * (1 / (1 - Math.min(90, e.cut) / 100 * share(key)) - 1));
-      const refresh = key === 'passive' && e.onDamage && e.lasts ? `（被弾のたびに${e.lasts}秒間、重複なし）` : '';
-      if (e.armor > 1) add('guard', key, title(key), `防御力${r2(e.armor)}倍${refresh}${span}`, maxHp * st.def * (e.armor - 1) / 100 * share(key));
-      if (e.body > 1) add('guard', key, title(key), `最大HP${r2(e.body)}倍${span}`, maxHp * (e.body - 1) * tough * share(key));
-      if (e.shield) add('guard', key, title(key), `${e.shield}ぶんのシールド × ${r1(n)}回 × かたさ${r2(tough)}倍`, Math.min(foeTotal, e.shield * n * tough));
+      if (e.drain) add('guard', key, title(key), `与えたダメージの${e.drain}%を回復`, Math.min(foeTotal, dealt * e.drain / 100 * solid));
+      if (e.revive) add('guard', key, title(key), `HP${Math.round(e.revive * 100)}%（${Math.round(maxHp * e.revive)}）で1回復活 × ${firm}`, maxHp * e.revive * solid);
+      if (e.immune) add('guard', key, title(key), `${e.immune}秒ダメージを受けない × ${r1(stops(key, e.immune))}回`, Math.min(T, e.immune * stops(key, e.immune)) * RULE.foe);
+      if (e.body > 1) add('guard', key, title(key), `最大HP${r2(e.body)}倍${span(key)}`, maxHp * (e.body - 1) * solid * share(key));
+      if (e.shield) add('guard', key, title(key), `${e.shield}ぶんのシールド × ${r1(n * odds(key))}回 × ${firm}`, Math.min(foeTotal, e.shield * n * odds(key) * solid));
       if (e.resist) add('guard', key, title(key), `${e.resist}を受けない（標準の敵の${RULE.foeStun}秒スタンを防ぐ）`, RULE.foeStun * RULE.foe);
     }
 
@@ -281,7 +302,7 @@
     for (const { key } of SLOTS) {
       const e = fx(key);
       if (!e.control) continue;
-      const times = (key === 'passive' && e.controlOnHit ? hits : uses[key]) * odds(key);
+      const times = key === 'passive' && e.when === 'hit' ? hits * odds(key) : stops(key, e.controlSec);
       const v = Math.min(foeTotal - stopped, e.control * times * RULE.foe);
       stopped += v;
       add('control', key, title(key), `${e.controlSec}秒の${e.controlName} × ${r1(times)}回`, v);

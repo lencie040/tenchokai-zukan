@@ -162,13 +162,13 @@ p, dd, li small { text-wrap: pretty; }
 .thunderhead { position: absolute; left: 0; bottom: -44px; display: block; }
 .podium { --stage: 250px; --cap: 118px; --up1: 64px; --up2: 26px; position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 250px)); justify-content: center; align-items: end; }
 .step { position: relative; height: calc(var(--stage) + var(--cap) + var(--up)); --up: 0px; }
-.s1 { --up: var(--up1); order: 2; } .s2 { --up: var(--up2); order: 1; } .s3 { order: 3; }
+.s1 { order: 2; } .s2 { order: 1; } .s3 { order: 3; } .step[data-place="1"] { --up: var(--up1); } .step[data-place="2"] { --up: var(--up2); }
 .step .who { bottom: auto; height: calc(var(--stage) + var(--cap)); }
 .step .moon { z-index: -1; bottom: calc(var(--cap) - 24px); }
 .step .art { position: absolute; z-index: 2; left: 4%; bottom: calc(var(--cap) - 18px); width: 92%; height: calc(var(--stage) - 8px); object-fit: contain; object-position: 50% 100%; }
 .step .cap { height: calc(var(--cap) - 28px); }
 .place { font-weight: 800; font-size: 14px; } .place b { font-size: 25px; font-weight: 900; line-height: 1; }
-.step .place { padding: 1px 14px 2px; border-radius: 99px; background: var(--mist); } .s1 .place { background: var(--gold); color: #3d2a00; }
+.step .place { padding: 1px 14px 2px; border-radius: 99px; background: var(--mist); } [data-place="1"] .place { background: var(--gold); color: #3d2a00; }
 .step .nm { margin-top: 5px; font-size: 18px; -webkit-line-clamp: 1; } .step .score { font-size: 20px; font-weight: 900; line-height: 1.2; }
 .step .who:hover .nm { color: var(--pink); }
 .ranks .panel { position: relative; z-index: 2; margin-top: 0; padding: 18px 24px 22px; }

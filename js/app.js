@@ -112,10 +112,10 @@
   };
   const elementChips = (c) => c.elements.map((e) => h('span', { class: 'el', style: { '--c': elementOf(e).base } }, elementIcon(e), e));
 
-  // 絵：このサイトの軽量版 → ゲームのイラスト置き場 → images/ のPNG → 「？」の順にためす
+  // 絵：軽量版 → images/ のPNG → ゲームのイラスト置き場 → 「？」の順にためす
   function art(c, kind, props = {}) {
     const has = SNAPSHOT.images.includes(c.no);
-    const tries = [has && `images/${kind === 'thumb' ? 'thumb/' : ''}${c.no}.webp`, `${CFG.artFolder}${c.no}.png`, `images/${c.no}.png`].filter(Boolean);
+    const tries = [has && `images/${kind === 'thumb' ? 'thumb/' : ''}${c.no}.webp`, `images/${c.no}.png`, `${CFG.artFolder}${c.no}.png`].filter(Boolean);
     const img = h('img', { class: 'art', alt: '', decoding: 'async', loading: kind === 'thumb' ? 'lazy' : false, draggable: 'false', ...props });
     img.addEventListener('error', () => {
       if (tries.length) img.src = tries.shift();
@@ -220,7 +220,8 @@
 
   // ---- 図鑑（雲の棚） ----
   // 人数が増えるほど小さく並べる。ボタンで選んだらそれを優先
-  const sizeNow = () => (state.size !== 'auto' ? state.size : list.length <= 12 ? 'L' : list.length <= 60 ? 'M' : 'S');
+  const FEW = 12;
+  const sizeNow = () => (state.size !== 'auto' ? state.size : list.length <= FEW ? 'L' : list.length <= 60 ? 'M' : 'S');
   const groupNow = () => (state.group !== 'auto' ? state.group : list.length > 60 && new Set(list.map((c) => c.date.slice(0, 7))).size > 1 ? 'month' : 'none');
 
   function cell(c, i) {
@@ -266,12 +267,13 @@
     const r = (Math.hypot(x - pts[i - 1][0], y - pts[i - 1][1]) * 0.57).toFixed(1);
     return `A${r} ${r} 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)}`;
   }).join('');
-  // 表彰台は入道雲。2位・1位・3位の高さをひとつの雲でつなぐ
+  // 表彰台は入道雲。左・まん中・右の高さをひとつの雲でつなぐ。同じ順位なら同じ高さ
   function thunderhead(box) {
     const css = getComputedStyle($('.podium', box)), px = (k) => parseFloat(css.getPropertyValue(k));
-    const W = box.clientWidth, w = $('.step', box).offsetWidth, n = box.querySelectorAll('.step').length;
+    const W = box.clientWidth, w = $('.step', box).offsetWidth;
+    const ups = [...box.querySelectorAll('.step')].map((li) => ({ 1: px('--up1'), 2: px('--up2') }[li.dataset.place] || 0));
     const cap = px('--cap'), H = cap + px('--up1') + 60, x0 = (W - w * 3) / 2, wide = w > 160;
-    const tops = [[1, px('--up2')], [0, px('--up1')], [2, 0]].map(([i, up]) => (i < n ? H - cap - up + 16 : H - cap * 0.45));
+    const tops = [1, 0, 2].map((i) => (i < ups.length ? H - cap - ups[i] + 16 : H - cap * 0.45));
     const side = wide ? 74 : 9, pts = [[x0 - side, H + 20]];
     if (wide) pts.push([x0 - side * 0.72, H - cap * 0.36], [x0 - side * 0.3, H - cap * 0.68]);
     tops.forEach((y, i) => {
@@ -321,15 +323,19 @@
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${R * rows}"><linearGradient id="g" x2="0" y2="1"><stop stop-color="#fffdfb"/><stop offset="1" stop-color="#fffdfb" stop-opacity="0"/></linearGradient>${art}</svg>`;
     return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
   }
-  // 幅に合わせて列を決める。1段におさまる人数なら、まん中にそろえる
+  // 幅に合わせて列を決める。大きく並べる少人数のうちは、どの段もなるべく同じ数に分けて、まん中にそろえる
   const fit = new ResizeObserver((entries) => entries.forEach(({ target }) => {
     if (target.isConnected && target.clientWidth) (target.matches('.shelf') ? arrange : thunderhead)(target);
   }));
   function arrange(ul) {
     const css = getComputedStyle(ul), px = (k) => parseFloat(css.getPropertyValue(k));
     const room = ul.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
-    const cols = Math.max(1, Math.floor(room / px('--cell'))), n = ul.childElementCount;
-    ul.style.gridTemplateColumns = n <= cols ? `repeat(${n}, minmax(0, ${px('--wide')}px))` : `repeat(${cols}, 1fr)`;
+    const most = Math.max(1, Math.floor(room / px('--cell'))), n = ul.childElementCount;
+    const few = n <= most || (n <= FEW && ul.closest('[data-size=L]'));
+    const cols = few ? Math.ceil(n / Math.ceil(n / most)) : most, rest = n % cols;
+    // 半分の幅の列を2つずつ使うと、数の足りない最後の段もまん中に置ける
+    ul.style.gridTemplateColumns = few ? `repeat(${cols * 2}, minmax(0, ${px('--wide') / 2}px))` : `repeat(${cols}, 1fr)`;
+    [...ul.children].forEach((li, i) => { li.style.gridColumn = !few ? '' : rest && i === n - rest ? `${cols - rest + 1} / span 2` : 'span 2'; });
     const size = `${px('--stage')}/${px('--cap')}`;
     if (ul.dataset.cloud === size) return;
     ul.dataset.cloud = size;
@@ -402,7 +408,7 @@
 
     const top = scope.filter((x) => x.value > 0).slice(0, 3); // 0点は順位をつけない
     if (!state.q && top.length) {
-      const box = h('div', { class: 'stand' }, h('ol', { class: 'podium' }, top.map(({ item: c, place, value }, i) => h('li', { class: 'step s' + (i + 1), style: tint(c) },
+      const box = h('div', { class: 'stand' }, h('ol', { class: 'podium' }, top.map(({ item: c, place, value }, i) => h('li', { class: 'step s' + (i + 1), 'data-place': place, style: tint(c) },
         h('a', { class: 'who', href: '#' + c.no }, h('span', { class: 'moon' }), art(c, 'thumb', { loading: 'eager' }),
           h('span', { class: 'cap' }, h('span', { class: 'place' }, h('b', {}, place), '位'), h('strong', { class: 'nm' }, c.name), h('span', { class: 'score' }, fmt(value))))))));
       out.append(box);
@@ -542,8 +548,8 @@
       rows([
         ['威力', `書かれた数字 × 当たる回数 × 使える回数。「弾幕」は1回で${RULE.barrage}発、「◯秒間放つ」は${RULE.tick}秒ごとに当たる計算`],
         ['使える回数', `アクティブは${cd.active}秒、スペシャルは${cd.special}秒に1回（シートに再使用時間がないため、ゲームの標準の長さ）。専用武器は手に入れた数だけ`],
-        ['チャージ', 'チャージ中や硬直中は通常攻撃を休むものとして計算する'],
-        ['被弾時の強化', `標準の敵から${RULE.hitInterval}秒ごとに攻撃を受け、そのたびに効果時間を更新する。倍率は重ねない`],
+        ['パッシブの回数', `「攻撃ヒット時」は通常攻撃の回数、「攻撃を受けた時」は${RULE.hitInterval}秒に1回、「スキル発動時」はアクティブの回数だけ出る。効果時間のあいだにまた出たら、時間だけが延びて倍率は重ならない`],
+        ['チャージ・硬直', 'そのあいだは通常攻撃ができない'],
         ['回復', `「攻撃が当たるたび」などの条件も数える。${RULE.time}秒で受ける${total}ダメージより多くは数えない`],
         ['スタン・暗闇', `敵が攻撃できない秒数 × ${RULE.foe}ダメージ`],
         ['移動', `${RULE.safeMeters}m動くごとに、1秒ぶんの攻撃をかわせる`],
@@ -551,7 +557,7 @@
         ['効果の長さ', `秒数が書かれていないフィールドやバフは${RULE.lasting}秒とする`],
       ]),
       h('h2', {}, '入れていないもの'),
-      h('ul', {}, h('li', {}, 'コストとランク'), h('li', {}, '属性の相性（相手しだいで変わるため）'), h('li', {}, '一度に何体も当てられる強さ（1対1で計算するため）'), h('li', {}, 'レベルと覚醒')),
+      h('ul', {}, h('li', {}, 'コストとランク'), h('li', {}, '属性の相性（相手しだいで変わるため）'), h('li', {}, '属性ごとの効果（ゲームで「飛」につく移動速度+8%など。シートに数字が書かれていないため）'), h('li', {}, '一度に何体も当てられる強さ（1対1で計算するため）'), h('li', {}, 'レベルと覚醒')),
       h('p', { class: 'note' }, '決まりの数字を少し変えるだけで、差が小さいキャラどうしの順位は入れかわります。数十点の差は「ほぼ同じ強さ」と見てください。'),
       h('p', {}, h('a', { class: 'btn', href: '#ranking' }, 'ランキングを見る')));
   }
