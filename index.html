@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>天鳥界キャラクター図鑑</title>
+<meta name="description" content="空に浮かぶ島々の世界「天鳥界」のキャラクター図鑑。ステータスとスキルの数値を独自に査定した、強さランキングつき。">
+<meta name="theme-color" content="#3f3b7e">
+<meta property="og:type" content="website">
+<meta property="og:title" content="天鳥界キャラクター図鑑">
+<meta property="og:description" content="天鳥界のキャラクターと、独自査定の強さランキング。">
+<link rel="icon" href="images/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800;900&display=swap">
+<link rel="stylesheet" href="css/style.css">
+<script src="js/config.js" defer></script>
+<script src="data/snapshot.js" defer></script>
+<script src="js/data.js" defer></script>
+<script src="js/satei.js" defer></script>
+<script src="js/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">本文へ進む</a>
+<div class="sky" aria-hidden="true"></div>
+
+<header class="bar">
+  <a class="brand" href="#"><b>天鳥界</b><span>キャラクター図鑑</span></a>
+  <nav aria-label="ページの切り替え">
+    <a href="#" data-page="shelf">図鑑</a>
+    <a href="#ranking" data-page="ranking">ランキング</a>
+    <a href="#satei" data-page="about">査定のしくみ</a>
+  </nav>
+  <a class="play" data-game>ゲームで遊ぶ</a>
+</header>
+
+<main id="main" tabindex="-1"></main>
+
+<footer class="foot">
+  <p id="sync" role="status"></p>
+  <p><a data-game>天鳥界オンラインで遊ぶ</a></p>
+</footer>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="tip" aria-hidden="true"></div>
+<noscript><p class="noscript">図鑑を見るには JavaScript をオンにしてください。</p></noscript>
+</body>
+</html>
