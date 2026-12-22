@@ -86,6 +86,7 @@
     // 自分が動く距離
     const go = '(?:ジャンプ|突進|ダッシュ|後退|回避|移動|跳|滑走|瞬間移動|テレポート|ワープ)';
     e.travel = find(s, N + 'm(?:先)?(?:へ|に|まで|を)?(?:、)?' + go) ?? find(s, '(?:搭乗|乗っ)[^。]*?' + N + 'm') ?? undefined;
+    if (e.travel) e.go = /後方|後ろ|後退/.test(s) ? 'back' : /搭乗|乗っ|乗り/.test(s) ? 'ride' : 'dash'; // 離れる・乗って通りぬける・つめる
 
     // 回復・復活
     const heal = s.match(new RegExp(N + '(%?)(?:ずつ|ほど)?(?:を)?回復'));
@@ -119,6 +120,7 @@
     if (/攻撃力(?!デバフ)/.test(s) && !e.attack) {
       const steps = every(s, '[*x×]' + N).concat(every(s, N + '倍'));
       if (steps.length) e.attack = (Math.min(...steps) + Math.max(...steps)) / 2; // だんだん上がるものは真ん中の値
+      if (steps.length > 1) e.climb = { from: Math.min(...steps), to: Math.max(...steps) };
     }
     if (e.speed || e.attack || e.cut || e.armor || e.body || e.rapid || e.healWhen === 'second') {
       e.lasts = find(s, N + '秒(?:の)?間(?!アクティブ|スキル|攻撃し|使)') ?? undefined;
@@ -132,7 +134,7 @@
     if (again) e.again = again / 100;
     const chance = again ? null : find(s, N + '%の確率');
     if (chance) e.chance = Math.min(1, chance / 100);
-    if (/(?:HP|体力)[^。]*?(?:以下|未満)/.test(s)) e.pinch = true; // ピンチのときだけ効くもの
+    if (/(?:HP|体力)[^。]*?(?:以下|未満)/.test(s)) { e.pinch = true; e.pinchAt = (find(s, '(?:HP|体力)[^。]*?' + N + '%(?:以下|未満)') ?? 50) / 100; } // ピンチのときだけ効くもの
     const faster = find(s, '(?:再使用時間|クールタイム|クールダウン|CT)(?:を|が)?' + N + '%');
     if (faster) e.faster = faster / 100;
 
@@ -167,6 +169,16 @@
   const r1 = (n) => Math.round(n * 10) / 10;
   const r2 = (n) => Math.round(n * 100) / 100;
 
+  // ステータス → ゲームの中での強さ。faster はパッシブの再使用短縮（0.2 = 20%）
+  const convert = (st, faster = 0) => ({
+    maxHp: 200 + st.hp * 6,
+    tough: 1 + st.def / 100,                       // 何倍のダメージに耐えられるか
+    speed: 4 + st.spd / 40,                        // 移動速度（m/秒）
+    interval: Math.max(0.55, 1.6 - st.spd / 250),  // 通常攻撃の間隔（秒）
+    haste: (1 + st.int / 400) / (1 - Math.min(0.8, faster)), // スキルを使い直せる速さ
+    atkF: 0.6 + st.atk / 100,                      // 威力にかける倍率
+  });
+
   // c.stats = {hp, atk, def, com, spd, int}、c.skills = {active, passive, special, weapon}（文章のまま）
   function assess(c) {
     const st = c.stats || {};
@@ -178,12 +190,7 @@
     const fx = (k) => skill[k]?.effects || {};
     const title = (k) => (skill[k].name ? `「${skill[k].name}」` : SLOTS.find((s) => s.key === k).name);
 
-    // ゲームと同じ換算
-    const maxHp = 200 + st.hp * 6;
-    const tough = 1 + st.def / 100;
-    const speed = 4 + st.spd / 40;
-    const interval = Math.max(0.55, 1.6 - st.spd / 250);
-    const haste = (1 + st.int / 400) / (1 - Math.min(0.8, fx('passive').faster || 0));
+    const { maxHp, tough, speed, interval, haste, ...base } = convert(st, fx('passive').faster);
 
     // 30秒で使える回数
     const uses = {
@@ -209,7 +216,7 @@
       : Math.min(fx(key).pinch ? 0.5 : 1, count(key) * odds(key) * (fx(key).lasts || RULE.lasting) / T));
 
     // 攻撃力と攻撃速度の上乗せ（効いている時間でならす）
-    let atkF = 0.6 + st.atk / 100, rapid = 1;
+    let atkF = base.atkF, rapid = 1;
     const boosts = [];
     for (const { key } of SLOTS) {
       const { attack, rapid: quick } = fx(key);
@@ -339,5 +346,5 @@
     return sorted;
   }
 
-  return { RULE, PARTS, SLOTS, STATS, splitSkill, readSkill, assess, worth, rankBy };
+  return { RULE, PARTS, SLOTS, STATS, splitSkill, readSkill, convert, assess, worth, rankBy };
 });

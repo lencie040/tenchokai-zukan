@@ -61,6 +61,7 @@
 
   // ---- データ ----
   let list = [], places = {}, average = {}, statMax = 200, dataAt = null, first = true;
+  const bouts = new Map(); // 計算ずみの対戦予想
   const state = {
     q: '', els: new Set(), ranks: new Set(), home: '', sort: 'no', flip: false, group: 'auto',
     view: store.get('view') || 'stand', size: store.get('size') || 'auto', metric: 'total', open: false, more: 0,
@@ -79,6 +80,7 @@
       average[m.key] = r.length ? r.reduce((t, x) => t + x.value, 0) / r.length : 0;
     }
     statMax = Math.max(200, ...list.flatMap((c) => Object.values(c.stats).map((v) => v || 0)));
+    bouts.clear();
   }
 
   const inScope = (c) => (!state.els.size || c.elements.some((e) => state.els.has(e)))
@@ -271,21 +273,25 @@
     const r = (Math.hypot(x - pts[i - 1][0], y - pts[i - 1][1]) * 0.57).toFixed(1);
     return `A${r} ${r} 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)}`;
   }).join('');
-  // 表彰台は入道雲。左・まん中・右の高さをひとつの雲でつなぐ。同じ順位なら同じ高さ
+  // 入道雲。となり合う段の高さを、ひとつの雲でつなぐ。表彰台では順位、対戦予想では勝率が高いほど高い
   function thunderhead(box) {
-    const css = getComputedStyle($('.podium', box)), px = (k) => parseFloat(css.getPropertyValue(k));
-    const W = box.clientWidth, w = $('.step', box).offsetWidth;
-    const ups = [...box.querySelectorAll('.step')].map((li) => ({ 1: px('--up1'), 2: px('--up2') }[li.dataset.place] || 0));
-    const cap = px('--cap'), H = cap + px('--up1') + 60, x0 = (W - w * 3) / 2, wide = w > 160;
-    const tops = [1, 0, 2].map((i) => (i < ups.length ? H - cap - ups[i] + 16 : H - cap * 0.45));
-    const side = wide ? 74 : 9, pts = [[x0 - side, H + 20]];
+    const floor = $('.podium, .duel', box), css = getComputedStyle(floor), px = (k) => parseFloat(css.getPropertyValue(k));
+    const W = box.clientWidth, cap = px('--cap'), steps = [...box.querySelectorAll('.step')];
+    const up = (el) => el.offsetHeight - px('--stage') - cap;
+    const spans = floor.matches('.duel') // 左から順に [幅, 雲の高さ]
+      ? [...floor.children].map((el) => [el.offsetWidth, el.matches('.step') ? cap + up(el) + 6 : cap * 0.66])
+      : [1, 0, 2].map((i) => [steps[0].offsetWidth, steps[i] ? cap + up(steps[i]) - 16 : cap * 0.45]);
+    const H = Math.max(...spans.map(([, y]) => y)) + 76, wide = spans[0][0] > 160, side = wide ? 74 : 9, last = spans.length - 1;
+    let x0 = (W - spans.reduce((t, [w]) => t + w, 0)) / 2;
+    const pts = [[x0 - side, H + 20]];
     if (wide) pts.push([x0 - side * 0.72, H - cap * 0.36], [x0 - side * 0.3, H - cap * 0.68]);
-    tops.forEach((y, i) => {
-      const from = x0 + w * i + (i ? w * 0.03 : wide ? 0 : -4), to = x0 + w * (i + 1) - (i < 2 ? w * 0.03 : wide ? 0 : -4), k = wide ? 4 : 3;
-      for (let j = 0; j <= k; j++) pts.push([from + (to - from) * j / k, y + (j === 0 || j === k ? 5 : j % 2 ? -3 : 1)]);
+    spans.forEach(([w, high], i) => {
+      const from = x0 + (i ? w * 0.03 : wide ? 0 : -4), to = x0 + w - (i < last ? w * 0.03 : wide ? 0 : -4), k = Math.max(2, Math.round(w / (wide ? 62 : 40)));
+      for (let j = 0; j <= k; j++) pts.push([from + (to - from) * j / k, H - high + (j === 0 || j === k ? 5 : j % 2 ? -3 : 1)]);
+      x0 += w;
     });
     if (wide) pts.push([W - pts[2][0], H - cap * 0.68 + 6], [W - pts[1][0], H - cap * 0.36 + 6]);
-    pts.push([W - x0 + side, H + 20]);
+    pts.push([x0 + side, H + 20]);
     const back = pts.map(([x, y], i) => [x + (i % 2 ? 9 : -9), y - (i && i < pts.length - 1 ? 15 : 0)]);
     let sky = '';
     if (wide) [[0.06, 250, 7], [0.13, 130, 4], [0.24, 330, 5], [0.77, 300, 8], [0.88, 170, 5], [0.95, 290, 4]].forEach(([x, y, r]) => { sky += glint(W * x, H - y, r); });
@@ -329,7 +335,7 @@
   }
   // 幅に合わせて列を決める。大きく並べる少人数のうちは、どの段もなるべく同じ数に分けて、まん中にそろえる
   const fit = new ResizeObserver((entries) => entries.forEach(({ target }) => {
-    if (target.isConnected && target.clientWidth) (target.matches('.shelf') ? arrange : thunderhead)(target);
+    if (target.isConnected && target.clientWidth) (target.matches('.shelf') ? arrange : target.matches('.chart') ? hpChart : thunderhead)(target);
   }));
   function arrange(ul) {
     const css = getComputedStyle(ul), px = (k) => parseFloat(css.getPropertyValue(k));
@@ -486,7 +492,8 @@
         const best = Math.max(...list.map((x) => x.a?.parts[p.key] || 0), 1);
         return h('li', {}, h('span', {}, p.name), h('span', { class: 'track' }, h('i', { class: 'p-' + p.key, style: { width: a.parts[p.key] / best * 100 + '%' } })),
           h('b', {}, fmt(a.parts[p.key])), h('small', {}, a.parts[p.key] ? `${place(p.key)}位` : '—'));
-      })));
+      })),
+      list.filter((x) => x.a).length > 1 && h('a', { class: 'btn', href: '#battle-' + c.no }, 'このキャラで対戦予想'));
 
     const stats = h('section', { class: 'block' }, h('h2', {}, 'ステータス', w && h('small', {}, '右端は査定への効き')),
       h('ul', { class: 'stats' }, STATS.map(([k, name]) => {
@@ -517,9 +524,181 @@
       h('p', { class: 'note' }, `かわした1秒・止めた1秒は${RULE.foe}ダメージと数えます。`, a.haste > 1.005 && `知能${c.stats.int}なので、スキルは${Math.round(a.haste * 100) / 100}倍の速さで使えます。`, 'くわしい決まりは', h('a', { href: '#satei' }, '査定のしくみ'), 'へ。'));
 
     return h('article', { class: 'chara', style: tint(c) },
-      h('div', { class: 'left' }, h('a', { class: 'back', href: from.hash || '#' }, `← ${from.hash.startsWith('#ranking') ? 'ランキング' : '図鑑'}へもどる`), stage,
+      h('div', { class: 'left' }, h('a', { class: 'back', href: from.hash || '#' }, `← ${{ '#ranking': 'ランキング', '#battle': '対戦予想' }[from.hash.split('-')[0]] || '図鑑'}へもどる`), stage,
         h('nav', { class: 'pager', 'aria-label': '前後のキャラ' }, side(line[at - 1], 'prev', '←'), side(line[at + 1], 'next', '→'))),
       h('div', { class: 'panel sheet' }, intro, seal || h('p', { class: 'note' }, 'ステータスの数値がそろうと、査定が表示されます。'), stats, skills, sheet));
+  }
+
+  // ---- 対戦予想 ----
+  const CORNERS = [['red', '赤コーナー'], ['blue', '青コーナー']];
+  const bout = (a, b) => `#battle-${a.no}-${b.no}`;
+  const percent = (rate) => (rate < 0.01 ? '1%未満' : rate > 0.99 ? '99%以上' : `${Math.round(rate * 100)}%`);
+  const nameOf = (c, key) => { const s = splitSkill(c.skills[key]); return s?.name ? `「${s.name}」` : SLOTS.find((x) => x.key === key).name; };
+
+  // URLの番号から2体を決める。1体だけなら査定の近い相手を、どちらも無ければランキングの上から2体を選ぶ
+  function match(one, two) {
+    const able = list.filter((c) => c.a), find = (no) => able.find((c) => c.id === Number(no));
+    if (able.length < 2) return null;
+    const rival = (c) => able.filter((x) => x !== c).sort((x, y) => Math.abs(x.a.total - c.a.total) - Math.abs(y.a.total - c.a.total) || x.id - y.id)[0];
+    const a = find(one), b = find(two);
+    if (!a && !b) return rankBy(able, (c) => c.a.total).slice(0, 2).map((x) => x.item);
+    return a && b && a !== b ? [a, b] : a ? [a, rival(a)] : [rival(b), b];
+  }
+  function lottery(pair) {
+    const able = list.filter((c) => c.a), draw = (not) => { const l = able.filter((c) => !not.includes(c)); return l[Math.floor(Math.random() * l.length)]; };
+    const a = able.length > 2 ? draw([pair[0]]) : pair[1];
+    return [a, draw(able.length > 2 && a !== pair[1] ? [a, pair[1]] : [a])];
+  }
+
+  // キャラを選ぶ窓。相手側にいるキャラを選んだら、左右が入れ替わる
+  function choose(pair, i) {
+    const items = h('ul', { class: 'roster' });
+    const fill = (q) => {
+      const found = list.filter((c) => c.a && (!q || c.find.includes(plain(q))));
+      items.replaceChildren(...found.map((c) => {
+        const next = [...pair];
+        if (c === pair[1 - i]) next.reverse(); else next[i] = c;
+        return h('li', {}, h('a', { href: bout(...next), style: tint(c), 'aria-current': c === pair[i] && 'true' }, h('span', { class: 'mini' }, art(c, 'thumb')), h('span', {}, h('small', {}, 'No.' + c.no), c.name)));
+      }));
+      if (!found.length) items.append(h('li', { class: 'note' }, 'あてはまるキャラがいません。'));
+    };
+    const box = h('dialog', { class: 'picker', 'aria-label': `${CORNERS[i][1]}のキャラを選ぶ`, onclick: (e) => { if (e.target === box) box.close(); }, onclose: () => box.remove() },
+      h('div', { class: 'picker-head' }, h('h2', {}, h('i', { class: CORNERS[i][0] }), `${CORNERS[i][1]}のキャラを選ぶ`), h('button', { type: 'button', class: 'link', onclick: () => box.close() }, '閉じる'),
+        h('input', { type: 'search', placeholder: '名前やスキルでさがす', 'aria-label': '名前やスキルでさがす', autocomplete: 'off', enterkeyhint: 'search', autofocus: matchMedia('(hover: hover)').matches, oninput: (e) => fill(e.target.value) })),
+      items);
+    fill('');
+    document.body.append(box);
+    box.showModal();
+    box.style.height = box.offsetHeight + 'px'; // 文字を打って人数がへっても、窓の大きさを変えない
+    $('[aria-current]', items)?.scrollIntoView({ block: 'nearest' });
+  }
+
+  // できごと1つを文にする
+  function sayMove(line, pair) {
+    const me = pair[line.who];
+    if (line.key === 'revive') return ['復活', `HP${fmt(Math.round(line.heal))}で立ち上がった`];
+    const e = Satei.readSkill(me.skills[line.key]).effects, out = [];
+    if (line.shots) out.push(line.hits ? (line.damage < 1 ? '防がれた' : `${fmt(Math.round(line.damage))}ダメージ`) + (line.shots > 1 ? `（${line.shots}発中${line.hits}発）` : '') : 'はずれ');
+    if (e.control) { if (line.stop) out.push(`${e.controlSec}秒の${e.controlName}`); else if (!line.shots) out.push('はずれ'); }
+    if (line.heal >= 1) out.push(`HP${fmt(Math.round(line.heal))}回復`);
+    if (e.grant) out.push(`${me.skills.weapon ? nameOf(me, 'weapon') : '専用武器'}を手に入れた`);
+    if (e.speed) out.push(`移動速度${e.speed}倍`);
+    if (e.attack) out.push(`攻撃力${e.attack}倍`);
+    if (e.rapid) out.push(`攻撃速度${e.rapid}倍`);
+    if (e.armor) out.push(`防御力${e.armor}倍`);
+    if (e.cut) out.push(`受けるダメージ${e.cut}%減`);
+    if (e.shield) out.push(`シールド${e.shield}`);
+    if (e.immune) out.push(`${e.immune}秒ダメージを受けない`);
+    if (e.revive) out.push(`復活の予約（HP${Math.round(e.revive * 100)}%）`);
+    return [nameOf(me, line.key) + (line.again ? 'をもう1回' : ''), out.join('、')];
+  }
+
+  // 1戦のHPの移り変わり。点は、スキルが当たったところ
+  function hpChart(box) {
+    const { show, pair } = box, W = box.clientWidth, H = W > 560 ? 250 : 210, m = { l: 42, r: 80, t: 12, b: 26 };
+    const end = show.curve.at(-1)[0], x = (t) => m.l + t / end * (W - m.l - m.r), y = (v) => m.t + (1 - v) * (H - m.t - m.b), at = (t) => show.curve.find((p) => p[0] >= t - 1e-6) || show.curve.at(-1);
+    const gap = [0.5, 1, 2, 5, 10, 15, 30].find((s) => end / s <= 6.5) || 30;
+    const grid = [0, 0.5, 1].map((v) => `<path class="grid-line" d="M${m.l} ${y(v)}H${W - m.r}"/><text x="${m.l - 8}" y="${y(v) + 4}" text-anchor="end">${v * 100}%</text>`).join('')
+      + [...Array(Math.floor(end / gap) + 1)].map((_, i) => `<text x="${x(i * gap)}" y="${H - 6}" text-anchor="middle">${i * gap}${i ? '' : '秒'}</text>`).join('');
+    const line = (i) => `<path class="hp ${CORNERS[i][0]}" d="M${show.curve.map((p) => `${x(p[0]).toFixed(1)} ${y(p[1 + i]).toFixed(1)}`).join('L')}"/>`;
+    const dots = show.lines.filter((l) => l.at !== undefined && (l.damage > 1 || l.stop)).map((l) => `<circle class="${CORNERS[l.who][0]}" r="5" cx="${x(l.at).toFixed(1)}" cy="${y(at(l.at)[2 - l.who]).toFixed(1)}"/>`).join('');
+    const rest = show.curve.at(-1).slice(1), tag = (i) => { // 線のはしに、残りHPを書く
+      const near = Math.abs(rest[0] - rest[1]) * (H - m.t - m.b) < 18, down = rest[i] <= 0;
+      return `<circle class="${CORNERS[i][0]}" r="5" cx="${x(end)}" cy="${y(rest[i])}"/><text class="end" x="${x(end) + 11}" y="${y(rest[i]) + (near ? (down || rest[i] < rest[1 - i] ? 8 : -6) : 5)}">${down ? 'KO' : `残り${Math.max(1, Math.round(rest[i] * 100))}%`}</text>`;
+    };
+    box.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="2体のHPの移り変わり">${grid}${line(0)}${line(1)}${dots}${tag(0)}${tag(1)}<path class="hair" d="M0 ${m.t}V${H - m.b}"/><rect class="hit" data-tip="" x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H - m.b}"/></svg>`;
+    const hair = $('.hair', box), hit = $('.hit', box);
+    const read = (e) => {
+      const p = at((e.clientX - box.getBoundingClientRect().left - m.l) / (W - m.l - m.r) * end), move = show.lines.find((l) => l.at !== undefined && Math.abs(l.at - p[0]) < end / 80);
+      hair.setAttribute('transform', `translate(${x(p[0])})`); hair.classList.add('on');
+      hit.dataset.tip = `${pair.map((c, i) => `${c.name} ${Math.ceil(p[1 + i] * 100)}%`).join('　')}\n${p[0].toFixed(1)}秒${move ? ` ${sayMove(move, pair).join('')}` : ''}`;
+    };
+    hit.addEventListener('pointerdown', read);
+    hit.addEventListener('pointermove', read);
+  }
+
+  // 決め手。計算に少しかかるので、画面を止めないように1つずつ進める
+  async function explain(box, pair, r) {
+    r.keys ??= [];
+    const todo = r.todo ??= Battle.factors(...pair, r);
+    while (todo.length) {
+      await new Promise((done) => { setTimeout(done); });
+      if (!box.isConnected) return;
+      const f = todo.shift();
+      if (f) r.keys.push({ ...f, now: f.measure() });
+    }
+    const what = ({ who, kind, key }) => {
+      const me = pair[who], foe = pair[1 - who];
+      if (kind === 'skill') return [nameOf(me, key), SLOTS.find((s) => s.key === key).name];
+      if (kind === 'element') return ['属性の相性', `${me.elements[0]}の攻撃が${Battle.element(me.elements, foe.elements)}倍`];
+      const [, name] = STATS.find(([k]) => k === key);
+      return [`${name}の差`, `${me.stats[key]} 対 ${foe.stats[key]}`];
+    };
+    box.replaceChildren(...pair.map((c, who) => {
+      const top = r.keys.filter((f) => f.who === who && f.was - f.now >= 0.02).sort((a, b) => a.now - b.now).slice(0, 3), was = who ? 1 - r.rate : r.rate;
+      return h('div', { class: CORNERS[who][0] }, h('h3', {}, h('i', {}), c.name),
+        top.length ? h('ul', {}, top.map((f) => {
+          const [name, note] = what(f);
+          return h('li', {}, h('span', {}, h('b', {}, name), h('small', {}, note)), h('span', { class: 'fall' }, `${percent(f.was)} → `, h('b', {}, percent(f.now))),
+            h('span', { class: 'track', 'aria-hidden': 'true' }, h('i', { class: 'was', style: { width: f.was * 100 + '%' } }), h('i', { style: { width: f.now * 100 + '%' } })));
+        })) : h('p', { class: 'note' }, was > 0.9 ? 'どれか1つが無くても、勝率はほとんど変わりません。' : was < 0.1 ? '勝ち目をつくっているものは、見つかりませんでした。' : '飛びぬけた決め手はありません。'));
+    }));
+  }
+
+  function battle(pair) {
+    if (!pair) return h('div', { class: 'nobody' }, h('p', {}, '数値のそろったキャラが2体になると、予想できます。'), h('a', { class: 'btn', href: '#' }, '図鑑を見る'));
+    const [a, b] = pair, D = Battle.DUEL, key = bout(a, b);
+    if (!bouts.has(key)) { const r = Battle.predict(a, b); bouts.set(key, Object.assign(r, { show: r.replay() })); }
+    const r = bouts.get(key), left = Math.min(99, Math.max(1, Math.round(r.rate * 100))), odds = [left, 100 - left];
+    const lead = Math.max(...odds), win = pair[odds[0] >= odds[1] ? 0 : 1];
+    const call = lead < 55 ? 'ほぼ互角' : `${win.name}が${lead < 65 ? 'やや' : lead < 80 ? '' : lead < 95 ? 'かなり' : '圧倒的に'}有利`;
+    const long = [...r.all].sort((x, y) => x.t - y.t)[r.all.length >> 1];
+
+    const fighter = (c, i) => h('div', { class: `step ${CORNERS[i][0]}`, style: { ...tint(c), '--k': Math.max(0, odds[i] - 50) / 49 } },
+      h('a', { class: 'who', href: '#' + c.no, 'aria-label': c.full + 'のページ' }, h('span', { class: 'moon' }), art(c, 'thumb', { loading: 'eager' })),
+      h('div', { class: 'cap' },
+        h('span', { class: 'meta' }, h('span', { class: 'no' }, 'No.' + c.no), rankTag(c.rank)),
+        h('button', { type: 'button', class: 'chosen', 'aria-haspopup': 'dialog', title: 'キャラを変える', onclick: () => choose(pair, i) }, h('span', { class: 'sr' }, `${CORNERS[i][1]}のキャラを変える。いまは`), c.name),
+        h('span', { class: 'under' }, elementChips(c))));
+    const edge = (me, foe) => h('span', {}, me.elements[0] ? [elementIcon(me.elements[0]), h('span', { class: 'sr' }, me.elements[0]), h('i', { 'aria-hidden': 'true' }, '→'), foe.elements.map((e) => [elementIcon(e), h('span', { class: 'sr' }, e)])] : '属性なし', h('b', {}, `${Math.round(Battle.element(me.elements, foe.elements) * 100) / 100}倍`));
+
+    const chart = Object.assign(h('div', { class: 'chart' }), { show: r.show, pair });
+    const moves = r.show.lines.filter((l) => !l.shots || l.hits + l.miss > 0).map((l) => [l, ...sayMove(l, pair)]);
+    const log = h('ol', { class: 'moves' }, moves.map(([l, name, text]) => h('li', { class: CORNERS[l.who][0] }, h('time', {}, l.t.toFixed(1) + '秒'), h('div', {}, h('span', { class: 'sr' }, pair[l.who].name), h('b', {}, name), text && h('span', {}, text)))),
+      h('li', { class: 'over' }, r.show.over ? `${D.time}秒で決着がつかず、残りHPの多い${pair[r.show.win].name}の勝ち` : `${r.show.t.toFixed(1)}秒、${pair[1 - r.show.win].name}が倒れて${pair[r.show.win].name}の勝ち`));
+
+    const both = (name, get, max) => { const v = pair.map(get); return h('li', {}, h('b', { class: v[0] > v[1] && 'win' }, fmt(v[0])), h('span', { class: 'track' }, h('i', { class: 'red', style: { width: v[0] / max * 100 + '%' } })), h('span', {}, name), h('span', { class: 'track' }, h('i', { class: 'blue', style: { width: v[1] / max * 100 + '%' } })), h('b', { class: v[1] > v[0] && 'win' }, fmt(v[1]))); };
+    const top = Math.max(...pair.flatMap((c) => Object.values(c.a.parts)));
+    const keys = h('div', { class: 'keys' }, h('p', { class: 'note' }, '計算しています…'));
+    setTimeout(() => explain(keys, pair, r));
+
+    const strong = Object.entries(Battle.CHART).map(([from, to]) => `${from}→${to.join('・')}`).join('、');
+    return h('div', { class: 'battle' },
+      h('header', { class: 'head' }, h('h1', {}, '対戦予想'), h('p', {}, `2体が1対1で決闘したら、どちらが勝つか。${fmt(D.fights)}回戦わせて勝率を出します。`),
+        h('button', { type: 'button', class: 'btn', onclick: () => visit(bout(...lottery(pair))) }, 'おまかせで選ぶ')),
+      h('div', { class: 'arena' }, h('div', { class: 'duel' }, fighter(a, 0), h('b', { class: 'versus', 'aria-hidden': 'true' }, 'VS'), fighter(b, 1))),
+      h('div', { class: 'panel' },
+        h('section', { class: 'odds', 'aria-label': '予想' },
+          h('strong', {}, odds[0], h('small', {}, '%')), h('h2', {}, call, h('small', {}, long.over ? `${D.time}秒でも決着がつきにくい` : `決着まで${Math.max(1, Math.round(long.t))}秒くらい`)), h('strong', {}, odds[1], h('small', {}, '%')),
+          h('div', { class: 'split', role: 'img', 'aria-label': `勝率は${a.name}が${odds[0]}%、${b.name}が${odds[1]}%` }, h('i', { class: 'red', style: { 'flex-grow': odds[0] } }), h('i', { class: 'blue', style: { 'flex-grow': odds[1] } })),
+          h('p', { class: 'edges' }, edge(a, b), h('span', {}, '属性の相性'), edge(b, a))),
+        h('section', { class: 'block' }, h('h2', {}, '決め手', h('small', {}, 'もしそれが無かったら、勝率はどうなるか')), keys),
+        h('section', { class: 'block' }, h('h2', {}, '戦いのようす', h('small', {}, 'いちばんありそうな1戦のHP')),
+          h('ul', { class: 'legend' }, pair.map((c, i) => h('li', {}, h('i', { class: CORNERS[i][0] }), h('b', {}, c.name))), h('li', {}, h('i', { class: 'spot' }), h('span', {}, 'スキルが当たったところ'))), chart,
+          h('details', { open: moves.length <= 12 }, h('summary', {}, `スキルの流れ（${moves.length}回）`), log)),
+        h('section', { class: 'block' }, h('h2', {}, '数値くらべ'), h('div', { class: 'facing' },
+          h('ul', {}, STATS.map(([k, name]) => both(name, (c) => c.stats[k], statMax))),
+          h('ul', {}, both('査定値', (c) => c.a.total, Math.max(a.a.total, b.a.total)), PARTS.map((p) => both(p.name, (c) => c.a.parts[p.key], top))))),
+        h('section', { class: 'block' }, h('h2', {}, '予想の決まり'),
+          h('dl', { class: 'rules' }, [
+            ['ダメージ', `査定と同じ計算に、決闘の${D.damage}倍と属性の相性をかける。1発ごとに±${D.spread * 100}%、腕前や調子の差として1戦ごとに±${D.luck * 100}%変わる`],
+            ['属性の相性', `攻撃に乗るのは1つ目の属性だけ。得意な相手には${D.strong}倍（${strong}）、同じ属性には${D.same}倍`],
+            ['スキル', `はじめからぜんぶ使える。使い直せるまで、アクティブは${RULE.cooldown.active}秒、スペシャルは${RULE.cooldown.special}秒（知能が高いほど早い）`],
+            ['当たりやすさ', `通常攻撃はかならず当たる。スキルは${D.miss * 100}%はずれ、相手のほうが毎秒1m速いごとに、さらに${RULE.dodge * 100}%はずれる`],
+            ['間合い', `${D.start}m離れて始める。射程の短いほうは、相手の攻撃を受けながら近づく`],
+            ['時間切れ', `${D.time}秒で決着がつかなければ、残りHPの割合が多いほうの勝ち`],
+          ].map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
+          h('p', { class: 'note' }, 'シートの数値で計算しています。ゲームの中の数値とちがうキャラは、実際の決闘の結果も変わります。属性ごとの効果（「氷」の鈍足など）、回復薬、コミュ力は入れていません。'))));
   }
 
   // ---- 査定のしくみ ----
@@ -561,7 +740,7 @@
         ['効果の長さ', `秒数が書かれていないフィールドやバフは${RULE.lasting}秒とする`],
       ]),
       h('h2', {}, '入れていないもの'),
-      h('ul', {}, h('li', {}, 'コストとランク'), h('li', {}, '属性の相性（相手しだいで変わるため）'), h('li', {}, '属性ごとの効果（ゲームで「飛」につく移動速度+8%など。シートに数字が書かれていないため）'), h('li', {}, '一度に何体も当てられる強さ（1対1で計算するため）'), h('li', {}, 'レベルと覚醒')),
+      h('ul', {}, h('li', {}, 'コストとランク'), h('li', {}, '属性の相性（相手しだいで変わるため。', h('a', { href: '#battle' }, '対戦予想'), 'では計算します）'), h('li', {}, '属性ごとの効果（ゲームで「飛」につく移動速度+8%など。シートに数字が書かれていないため）'), h('li', {}, '一度に何体も当てられる強さ（1対1で計算するため）'), h('li', {}, 'レベルと覚醒')),
       h('p', { class: 'note' }, '決まりの数字を少し変えるだけで、差が小さいキャラどうしの順位は入れかわります。数十点の差は「ほぼ同じ強さ」と見てください。'),
       h('p', {}, h('a', { class: 'btn', href: '#ranking' }, 'ランキングを見る')));
   }
@@ -593,15 +772,23 @@
     try { hash = decodeURIComponent(location.hash.slice(1)); } catch { /* こわれたURLなら図鑑を出す */ }
     if (hash === 'main') { main.focus(); return; }
     const c = /^\d+$/.test(hash) && list.find((x) => x.id === Number(hash));
-    const [name, sub] = hash.split('-');
-    page = c ? 'chara' : name === 'ranking' ? 'ranking' : name === 'satei' ? 'about' : 'shelf';
+    const [name, sub, other] = hash.split('-');
+    page = c ? 'chara' : { ranking: 'ranking', battle: 'battle', satei: 'about' }[name] || 'shelf';
     if (page === 'ranking') state.metric = metricOf(sub) ? sub : 'total';
     tools = body = null;
+    $('dialog')?.close(); // キャラを選ぶ窓を開いたまま「戻る」を押したとき
+    untip();
     document.body.dataset.page = page;
     document.querySelectorAll('.bar nav a').forEach((a) => (a.dataset.page === page ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
     if (page === 'chara') {
       main.replaceChildren(detail(c));
       document.title = `${c.full} | 天鳥界キャラクター図鑑`;
+    } else if (page === 'battle') {
+      const pair = match(sub, other);
+      if (pair) history.replaceState(history.state, '', bout(...pair)); // だれとだれの予想か、URLで分かるようにする
+      main.replaceChildren(battle(pair));
+      main.querySelectorAll('.arena, .chart').forEach((el) => { fit.observe(el); });
+      document.title = `${pair ? `${pair[0].name} 対 ${pair[1].name}の予想` : '対戦予想'} | 天鳥界キャラクター図鑑`;
     } else if (page === 'about') {
       main.replaceChildren(about());
       document.title = '査定のしくみ | 天鳥界キャラクター図鑑';
@@ -628,10 +815,10 @@
   const from = { hash: '', y: 0 }; // キャラを開く前に見ていた一覧
   const keep = () => {
     history.replaceState({ y: Math.round(scrollY) }, '');
-    if (page === 'shelf' || page === 'ranking') Object.assign(from, { hash: location.hash, y: Math.round(scrollY) });
+    if (page !== 'chara' && page !== 'about') Object.assign(from, { hash: location.hash, y: Math.round(scrollY) });
   };
   let timer = 0;
-  addEventListener('scroll', () => { clearTimeout(timer); timer = setTimeout(keep, 200); }, { passive: true });
+  addEventListener('scroll', () => { untip(); clearTimeout(timer); timer = setTimeout(keep, 200); }, { passive: true });
 
   // 一覧とキャラのページを行き来するとき、同じ絵がそのまま動く
   const pictureOf = (no) => $(`.who[href="#${no}"] .art, .row[href="#${no}"] .art`, main);
@@ -649,14 +836,19 @@
     move.finished.catch(() => {});
   }
   addEventListener('popstate', () => { clearTimeout(timer); if (location.hash !== current) route(); });
+  function visit(href, state = null, picture = null) {
+    clearTimeout(timer); keep();
+    turn(() => { history.pushState(state, '', href); route(); }, picture);
+  }
   document.addEventListener('click', (e) => {
     const link = e.target.closest('a[href^="#"]');
     if (!link || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    clearTimeout(timer); keep();
-    const href = link.getAttribute('href'), back = link.matches('.back');
-    if (href === '#main' || href === (location.hash || '#')) return;
+    const href = link.getAttribute('href');
+    if (href === '#main') return;
     e.preventDefault();
-    turn(() => { history.pushState(back ? { y: from.y } : null, '', href); route(); }, /^#\d+$/.test(href) && page !== 'chara' ? $('.art', link) : null);
+    link.closest('dialog')?.close();
+    if (href === (location.hash || '#')) return;
+    visit(href, link.matches('.back') ? { y: from.y } : null, /^#\d+$/.test(href) && page !== 'chara' ? $('.art', link) : null);
   });
   addEventListener('keydown', (e) => {
     if (page !== 'chara' || e.metaKey || e.ctrlKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
@@ -664,16 +856,22 @@
     if (go) $(go + '[href]')?.click();
   });
 
-  // グラフにふれたときの数字
+  // グラフにふれたときの数字。HPのグラフでは、線をかくさないように上に出す
   const tip = $('#tip');
-  document.addEventListener('pointermove', (e) => {
-    const t = e.pointerType !== 'touch' && e.target.closest?.('[data-tip]');
-    tip.classList.toggle('on', !!t);
-    if (!t) return;
+  function untip() { tip.classList.remove('on'); $('.hair.on')?.classList.remove('on'); }
+  const point = (e) => {
+    const t = e.target.closest?.(e.pointerType === 'touch' ? '.hit' : '[data-tip]');
+    if (!t) { untip(); return; }
+    tip.classList.add('on');
+    const top = t.matches('.hit') ? t.getBoundingClientRect().top + 4 : e.clientY - 14;
     const [value, name] = t.dataset.tip.split('\n');
     tip.replaceChildren(h('b', {}, value), name);
-    tip.style.transform = `translate(${Math.min(innerWidth - tip.offsetWidth - 8, Math.max(8, e.clientX - tip.offsetWidth / 2))}px, ${Math.max(8, e.clientY - tip.offsetHeight - 14)}px)`;
-  });
+    tip.style.transform = `translate(${Math.min(innerWidth - tip.offsetWidth - 8, Math.max(8, e.clientX - tip.offsetWidth / 2))}px, ${Math.max(8, top - tip.offsetHeight)}px)`;
+  };
+  document.addEventListener('pointerdown', point);
+  document.addEventListener('pointermove', point);
+  document.addEventListener('pointercancel', untip);
+  document.documentElement.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') untip(); });
 
   let hide = 0;
   function toast(text) {

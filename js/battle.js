@@ -1,0 +1,270 @@
+/* 天鳥界キャラクター図鑑 — 対戦予想
+ *
+ * 2体を1対1で何度も戦わせて、勝率を出します。
+ * ステータスの換算とスキルの読みかたは査定（satei.js）と同じです。
+ * 属性の相性と「決闘のダメージは2倍」は、天鳥界オンラインの決まりに合わせています。
+ * 数字を調整したいときは DUEL だけを書き換えてください。
+ */
+(function (root, make) {
+  const node = typeof module === 'object' && module.exports;
+  const api = make(node ? require('./satei.js') : root.Satei);
+  if (node) module.exports = api;
+  else root.Battle = api;
+})(typeof self !== 'undefined' ? self : this, function (Satei) {
+  'use strict';
+  const { RULE, SLOTS, STATS, splitSkill, readSkill, convert } = Satei;
+
+  const DUEL = {
+    fights: 1000,  // 何回戦わせて勝率を出すか
+    luck: 0.5,     // 腕前や調子の差。1戦ごとに、与えるダメージがここまで上下する
+    time: 90,      // これより長引いたら、残りHPの割合で決める（秒）
+    start: 20,     // はじめの間合い（m）
+    reach: 10,     // 通常攻撃の射程（m）
+    cast: 0.5,     // スキルを1回出すのにかかる時間（秒）。そのあいだ、ほかの攻撃はできない
+    flight: 25,    // 攻撃が飛んでいく速さ（m/秒）。ゲームの弾や列車とほぼ同じ
+    miss: 0.1,     // 同じ速さの相手でも、スキルはこの割合ではずれる
+    // ここから下はゲームの決闘と同じ
+    damage: 2,     // 決闘ではダメージが2倍
+    spread: 0.1,   // 1発ごとのダメージのばらつき
+    strong: 1.5,   // 得意な属性へのダメージ
+    same: 0.85,    // 同じ属性へのダメージ
+    step: 0.1,     // 計算の細かさ（秒）
+  };
+  // 攻める側の属性 → 得意な相手の属性。ゲームの ELEMENT_CHART と同じ
+  const CHART = { 氷: ['草', '飛'], 電: ['飛', '水'], 草: ['電', '水'], 飛: ['草'], 火: ['氷', '草'], 水: ['火'], 光: ['闇'], 闇: ['光'] };
+  const PIN = /スタン|凍結|石化|睡眠|麻痺|拘束/; // 歩けなくなり、攻撃もかわせなくなる効果
+  const BOOSTS = ['attack', 'rapid', 'speed', 'armor', 'cut'];
+
+  // 属性によるダメージの倍率。攻撃に乗るのは1つ目の属性だけ（ゲームと同じ）
+  const element = (from = [], to = []) => to.reduce((m, d) => m * (from[0] === d ? DUEL.same : CHART[from[0]]?.includes(d) ? DUEL.strong : 1), 1);
+
+  // いつも同じ結果になる乱数
+  const dice = (seed) => () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let x = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+
+  // 戦う前の準備。数値がそろっていないキャラは戦えない
+  function prepare(c, foe, plain) {
+    const st = c?.stats || {};
+    if (STATS.some((k) => !Number.isFinite(st[k]))) return null;
+    const fx = Object.fromEntries(SLOTS.map(({ key }) => [key, readSkill(c.skills?.[key])?.effects]));
+    const passive = fx.passive || {}, body = convert(st, passive.faster);
+    const giver = ['special', 'active'].find((k) => fx[k]?.grant);
+    const kit = ['weapon', 'special', 'active'].filter((k) => fx[k]).map((key) => {
+      const e = fx[key];
+      return {
+        key, e, aims: !!(e.power || e.control), owned: key === 'weapon' && !!giver, // owned = 手に入れた数だけ使える
+        range: e.range ?? Math.max(DUEL.reach, e.travel || 0),
+        wait: RULE.cooldown[key === 'active' ? 'active' : 'special'] / body.haste,
+        beat: e.hitsWhy === '毎秒' ? 1 : e.stream ? RULE.tick : 0, // 続けて当たる間隔（秒）
+      };
+    });
+    const ranges = kit.filter((s) => s.aims).map((s) => s.range);
+    return {
+      ...body, def: st.def, passive, kit, edge: plain ? 1 : element(c.elements, foe.elements),
+      reach: Math.max(DUEL.reach, ...ranges), near: Math.min(DUEL.reach, ...ranges), // いちばん遠くから届く距離と、近づきたい距離（m）
+      boosts: SLOTS.filter(({ key }) => fx[key] && BOOSTS.some((k) => fx[key][k])).map(({ key }) => ({ key, e: fx[key] })),
+    };
+  }
+
+  // 1戦。tell を渡すと、できごとを順番に知らせる
+  function fight(a, b, seed, tell) {
+    const roll = dice(seed);
+    const two = [a, b].map((p, i) => ({
+      i, p, hp: p.maxHp, shield: 0, shots: [], until: {}, level: 0, stock: 0,
+      tone: 1 + (roll() * 2 - 1) * DUEL.luck, next: roll() * p.interval,
+      ready: { active: 0, special: 0, weapon: 0 }, busy: 0, lock: 0, stop: 0, pin: 0, safe: 0, mend: 0, mendEnd: 0, echo: null, revive: 0,
+    }));
+    two[0].foe = two[1]; two[1].foe = two[0];
+    let t = 0, gap = DUEL.start, casts = 0;
+
+    // 効いている強化をかけ合わせる
+    const boost = (me, stat) => {
+      let m = 1;
+      for (const { key, e } of me.p.boosts) {
+        if (!e[stat] || t >= (me.until[key] ?? 0) || (e.pinch && me.hp > me.p.maxHp * e.pinchAt)) continue;
+        m *= stat === 'cut' ? 1 - Math.min(90, e.cut) / 100
+          : stat === 'attack' && e.climb && e.when ? Math.min(e.climb.to, 1 + (e.climb.from - 1) * me.level) : e[stat];
+      }
+      return m;
+    };
+    const heal = (me, v, cast) => {
+      const real = Math.min(me.p.maxHp - me.hp, v);
+      if (real > 0) { me.hp += real; tell?.({ t, who: me.i, type: 'heal', cast, value: real }); }
+    };
+    // 自分にかかる効果
+    const apply = (me, e, key, cast) => {
+      const one = e.heal && (e.healRate ? me.p.maxHp * e.heal / 100 : e.heal), long = e.lasts ?? (key === 'passive' ? Infinity : RULE.lasting);
+      if (e.healWhen === 'use' || (e.healWhen === 'hit' && key === 'passive')) heal(me, one, cast);
+      if (e.healWhen === 'second' || e.healWhen === 'every') { me.mend = one / (e.healEach || 1); me.mendEnd = t + long; me.mendCast = cast; }
+      if (BOOSTS.some((k) => e[k])) { me.until[key] = t + long; me.level++; }
+      if (e.immune) me.safe = Math.max(me.safe, t + e.immune);
+      if (e.shield || e.body > 1) me.shield = Math.max(me.shield, (e.shield || 0) + me.p.maxHp * ((e.body || 1) - 1));
+      if (e.revive) me.revive = e.revive;
+      if (e.grant) me.stock += e.grant;
+    };
+    const stops = (me, e) => e.control && me.p.passive.resist !== e.controlName && me.p.passive.resist !== 'デバフ';
+    const hold = (me, e, key, cast) => { // me を止める
+      if (!stops(me, e)) return;
+      me.stop = Math.max(me.stop, t + e.control);
+      if (PIN.test(e.controlName)) me.pin = me.stop;
+      tell?.({ t, who: 1 - me.i, type: 'stop', key, cast, value: e.control });
+    };
+    // パッシブのきっかけ
+    const spark = (me, when) => {
+      const e = me.p.passive;
+      if (e.when !== when || (e.chance && roll() >= e.chance) || (e.pinch && me.hp > me.p.maxHp * e.pinchAt)) return;
+      if (e.power) for (let i = 0; i < e.hits; i++) me.shots.push({ at: t + DUEL.step, e, key: 'passive', cast: 0 });
+      else if (e.control) hold(me.foe, e, 'passive');
+      apply(me, e, 'passive');
+    };
+    const strike = (me, { e, key, cast }) => {
+      const { p, foe } = me;
+      const faster = foe.p.speed * boost(foe, 'speed') - p.speed * boost(me, 'speed'); // 相手より速いほど、かわしやすい
+      // 通常攻撃は相手を追いかけるので、かならず当たる（ゲームと同じ）。動けない相手には、スキルもかならず当たる
+      if (key !== 'basic' && t >= foe.pin && t >= foe.lock && roll() < Math.min(0.9, DUEL.miss + faster * RULE.dodge)) { tell?.({ t, who: me.i, type: 'miss', key, cast }); return; }
+      if (e.power) {
+        const raw = e.power * p.atkF * boost(me, 'attack') * p.edge * DUEL.damage * me.tone * (1 + (roll() * 2 - 1) * DUEL.spread);
+        const v = t < foe.safe ? 0 : raw / (1 + foe.p.def / 100 * boost(foe, 'armor')) * boost(foe, 'cut');
+        const held = Math.min(foe.shield, v);
+        foe.shield -= held; foe.hp -= v - held;
+        tell?.({ t, who: me.i, type: 'hit', key, cast, value: v });
+        if (v > 0) {
+          if (e.drain || p.passive.drain) heal(me, v * (e.drain || p.passive.drain) / 100, e.drain && cast);
+          if (e.healWhen === 'hit' && key !== 'passive') heal(me, e.healRate ? p.maxHp * e.heal / 100 : e.heal, cast);
+          if (key !== 'passive') spark(me, 'hit'); // 追加ダメージが、また追加ダメージを呼ぶことはない
+          if (foe.hp > 0) spark(foe, 'damage');
+        }
+      }
+      if (e.control) hold(foe, e, key, cast);
+      if (foe.hp <= 0 && foe.revive) {
+        foe.hp = foe.p.maxHp * foe.revive; foe.revive = 0;
+        tell?.({ t, who: foe.i, type: 'revive', value: foe.hp });
+      }
+    };
+
+    const useful = (me, { key, e, aims, range, owned }) => {
+      const { p, foe } = me, near = gap <= foe.p.reach;
+      if (owned ? !me.stock : t < me.ready[key]) return false;
+      if (aims && gap > (e.go === 'ride' ? Math.min(range, e.travel / 2) : range)) return false; // 乗る技は、近づかれてから使って通りぬける
+      return e.power || e.grant || (e.control && t >= foe.stop && stops(foe, e))
+        || (e.heal && e.healWhen !== 'hit' && p.maxHp - me.hp >= (e.healRate ? p.maxHp * e.heal / 100 : e.heal) * (e.healWhen === 'second' ? e.lasts ?? RULE.lasting : 1))
+        || (BOOSTS.some((k) => e[k]) && t >= (me.until[key] ?? 0)) || (e.immune && near) || ((e.shield || e.body) && !me.shield)
+        || (e.revive && !me.revive) || (e.travel && !aims && near) || (p.passive.when === 'skill' && key === 'active' && near);
+    };
+    const use = (me, s, again) => {
+      const { key, e } = s, { p } = me, cast = ++casts, from = t + (e.charge || 0), end = from + (e.selfLock || 0);
+      if (!again) { if (s.owned) me.stock--; else me.ready[key] = t + s.wait; }
+      tell?.({ t, who: me.i, type: 'use', key, cast, again, shots: e.power ? e.hits : 0 });
+      me.lock = end; me.busy = Math.max(end, t + DUEL.cast); me.next += me.busy - t; // 溜めと硬直のあいだは、動けない
+      const land = from + gap / DUEL.flight;
+      if (e.power) for (let i = 0; i < e.hits; i++) me.shots.push({ at: land + i * s.beat, e, key, cast });
+      else if (e.control) me.shots.push({ at: land, e, key, cast });
+      apply(me, e, key, cast);
+      if (e.go) gap = e.go === 'back' ? gap + e.travel : e.go === 'ride' ? Math.abs(e.travel - gap) : Math.max(1, gap - e.travel);
+      if (key !== 'active' || again) return;
+      spark(me, 'skill');
+      if (p.passive.again && roll() < p.passive.again) me.echo = s;
+    };
+    const basic = { e: { power: RULE.basicPower }, key: 'basic', cast: 0 };
+    const act = (me) => {
+      const { p } = me;
+      if (t < me.mendEnd) heal(me, me.mend * DUEL.step, me.mendCast);
+      if (t < me.busy || t < me.stop) return;
+      if (me.echo) { const s = me.echo; me.echo = null; use(me, s, true); return; }
+      const s = p.kit.find((k) => useful(me, k));
+      if (s) use(me, s);
+      else if (t >= me.next && gap <= DUEL.reach) { me.next = t + p.interval / boost(me, 'rapid'); me.shots.push({ ...basic, at: t + gap / DUEL.flight }); }
+    };
+
+    const end = (win, over) => ({ win: win.i, t, over, rest: Math.max(0, win.hp / win.p.maxHp), left: two.map((x) => Math.max(0, x.hp / x.p.maxHp)) });
+    for (const me of two) if (!me.p.passive.when) apply(me, me.p.passive, 'passive'); // いつも効いているパッシブ
+    for (let n = 0; n * DUEL.step < DUEL.time; n++) {
+      t = n * DUEL.step;
+      let walk = 0; // 射程の短いほうが近づく。届く距離に入ったら、長いほうも自分の間合いまで寄る
+      for (const { p, foe, lock, pin } of two) if (t >= lock && t >= pin && gap > p.near && (p.reach <= foe.p.reach || gap <= foe.p.reach)) walk += p.speed * boost(foe.foe, 'speed') * DUEL.step;
+      gap = Math.max(Math.min(gap, 1), gap - walk);
+      const lead = roll() < 0.5 ? 0 : 1; // 同じ瞬間にどちらが先に動くかは、そのつど五分五分
+      for (const me of [two[lead], two[1 - lead]]) {
+        act(me);
+        for (let k = 0; k < me.shots.length && me.foe.hp > 0; k++) {
+          if (me.shots[k].at > t + 1e-9) continue;
+          strike(me, me.shots[k]); me.shots.splice(k--, 1);
+        }
+        if (me.foe.hp <= 0) return end(me);
+      }
+      if (tell && n % 2 === 0) tell({ t, type: 'hp', hp: two.map((x) => Math.max(0, x.hp / x.p.maxHp)), gap });
+    }
+    const d = two[0].hp / a.maxHp - two[1].hp / b.maxHp;
+    return end(two[d ? (d > 0 ? 0 : 1) : roll() < 0.5 ? 0 : 1], true);
+  }
+
+  // 何度も戦わせて、one の勝率を出す。even は、属性の相性を無しにする側（[one, two]）
+  function predict(one, two, { fights = DUEL.fights, even = [] } = {}) {
+    // 左右を入れ替えても同じ結果になるように、いつも番号順で戦わせる
+    const flip = one.id > two.id, side = (i) => (flip ? 1 - i : i);
+    const ready = [prepare(one, two, even[0]), prepare(two, one, even[1])];
+    if (!ready[0] || !ready[1]) return null;
+    const [a, b] = flip ? [ready[1], ready[0]] : ready;
+    const all = [];
+    for (let i = 1; i <= fights; i++) {
+      const f = fight(a, b, i * 7919);
+      all.push({ seed: i * 7919, win: side(f.win), t: f.t, rest: f.rest, over: f.over });
+    }
+    const rate = all.filter((f) => !f.win).length / fights;
+    return { rate, all, replay: () => replay(a, b, flip, all, rate >= 0.5 ? 0 : 1) };
+  }
+
+  const middle = (list) => [...list].sort((x, y) => x - y)[list.length >> 1];
+  // いちばんありそうな1戦のようす：予想どおりに終わった戦いのうち、長さと残りHPがまん中に近いもの
+  function replay(a, b, flip, all, winner) {
+    const won = all.filter((f) => f.win === winner), t = middle(won.map((f) => f.t)), rest = middle(won.map((f) => f.rest));
+    const far = (f) => Math.abs(f.t - t) / t + Math.abs(f.rest - rest);
+    const pick = won.reduce((x, y) => (far(y) < far(x) ? y : x));
+    const curve = [], lines = [], casts = new Map(), who = (i) => (flip ? 1 - i : i);
+    const end = fight(a, b, pick.seed, (e) => {
+      if (e.type === 'hp') { curve.push([e.t, ...(flip ? [e.hp[1], e.hp[0]] : e.hp)]); return; }
+      if (e.type === 'use') {
+        const line = { t: e.t, who: who(e.who), key: e.key, again: e.again, shots: e.shots, hits: 0, miss: 0, damage: 0, heal: 0 };
+        casts.set(e.cast, line); lines.push(line);
+      } else if (e.type === 'revive') lines.push({ t: e.t, who: who(e.who), key: 'revive', heal: e.value });
+      const line = casts.get(e.cast);
+      if (!line) return;
+      if (e.type === 'hit') { line.hits++; line.damage += e.value; line.at ??= e.t; }
+      if (e.type === 'miss') line.miss++;
+      if (e.type === 'stop') { line.stop = e.value; line.at ??= e.t; }
+      if (e.type === 'heal') line.heal += e.value;
+    });
+    const last = end.left.map((x) => x);
+    curve.push([end.t, ...(flip ? last.reverse() : last)]);
+    return { win: winner, t: end.t, over: !!end.over, rest: end.rest, curve, lines };
+  }
+
+  // 勝敗を分けているもの。1つずつ抜いて（ステータスは相手と同じにして）戦わせると、勝率がどれだけ下がるかを見る
+  function factors(one, two, result, fights = 400) {
+    const pair = [one, two], base = result.all.slice(0, fights).filter((f) => !f.win).length / fights;
+    const chance = (i, rate) => (i ? 1 - rate : rate);
+    return pair.flatMap((me, i) => {
+      const foe = pair[1 - i], list = [];
+      const swap = (patch) => { const next = [...pair]; next[i] = { ...me, ...patch }; return next; };
+      const add = (kind, key, next, options) => list.push({
+        who: i, kind, key, was: chance(i, result.rate),
+        // 抜いたときの勝率。同じ組み合わせの戦いどうしでくらべる
+        measure: () => Math.max(0, Math.min(1, chance(i, result.rate) + chance(i, predict(...next, { fights, ...options }).rate) - chance(i, base))),
+      });
+      const giver = ['special', 'active'].find((k) => readSkill(me.skills?.[k])?.effects.grant);
+      for (const { key } of SLOTS) {
+        if (!splitSkill(me.skills?.[key]) || (giver && key === giver && splitSkill(me.skills.weapon))) continue;
+        add('skill', key, swap({ skills: { ...me.skills, [key]: '', ...(giver && key === 'weapon' && { [giver]: '' }) } })); // 武器は、手に入れるスキルと合わせて1つ
+      }
+      if (element(me.elements, foe.elements) > 1) add('element', '', pair, { even: [!i, !!i] });
+      for (const k of STATS) if (k !== 'com' && me.stats[k] > foe.stats[k]) add('stat', k, swap({ stats: { ...me.stats, [k]: foe.stats[k] } }));
+      return list;
+    });
+  }
+
+  return { DUEL, CHART, element, prepare, fight, predict, factors };
+});
