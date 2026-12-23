@@ -128,6 +128,13 @@
     const revive = find(s, '(?:復活|蘇生|よみがえ)[^。]*?' + N + '%');
     if (revive || /復活|蘇生/.test(s)) e.revive = (revive ?? 50) / 100;
 
+    // 受けたダメージを返す。within = 返せる攻撃の射程（m）
+    const back = find(s, '受け(?:た|る)ダメージの' + N + '%(?:を|ぶん|分)[^。]*?(?:相手|敵)[^。]*?(?:与え|返)');
+    if (back || /ダメージを[^。]*?(?:跳ね返|はね返|反射)/.test(s)) {
+      e.reflect = (back ?? 100) / 100;
+      e.within = find(s, '射程(?:距離)?(?:が|は)?' + N + 'm(?:以下|以内|まで)') ?? undefined;
+    }
+
     // 守り
     if (/ダメージを受けない|無敵|ダメージ無効|ダメージを無効/.test(s)) e.immune = seconds(s) ?? RULE.lasting;
     e.cut = find(s, '(?:被ダメージ|受けるダメージ)(?:を|が)?' + N + '%') ?? undefined;
@@ -214,7 +221,7 @@
   // 能力の種類。希少性で「同じ能力を持つキャラが何体いるか」を数えるのに使う
   const ABILITIES = [
     ['復活', (e) => e.revive], ['無敵', (e) => e.immune], ['回復', (e) => e.heal || e.drain], ['シールド', (e) => e.shield],
-    ['攻撃力アップ', (e) => e.attack > 1], ['攻撃速度アップ', (e) => e.rapid > 1], ['防御力アップ', (e) => e.armor > 1], ['ダメージ軽減', (e) => e.cut],
+    ['攻撃力アップ', (e) => e.attack > 1], ['攻撃速度アップ', (e) => e.rapid > 1], ['防御力アップ', (e) => e.armor > 1], ['ダメージ軽減', (e) => e.cut], ['ダメージ返し', (e) => e.reflect],
     ['最大HPアップ', (e) => e.body > 1], ['移動速度アップ', (e) => e.speed > 1], ['スキルの再発動', (e) => e.again], ['再使用の短縮', (e) => e.faster],
     ['突進', (e) => e.go === 'dash'], ['後方への回避', (e) => e.go === 'back' || e.back], ['乗り物', (e) => e.go === 'ride'],
   ];
@@ -286,7 +293,7 @@
     }
 
     const lines = [];
-    const add = (part, from, label, how, value, timed) => { if (value > 0.5) lines.push({ part, from, label, how, value, ...(timed && { timed }) }); }; // timed = 時間で防ぐもの。受けるダメージの倍率に左右されない
+    const add = (part, from, label, how, value, timed) => { if (value > 0.5) lines.push({ part, from, label, how, value, ...(timed && { timed }) }); }; // timed = 時間で防ぐものと、返したダメージ。属性の倍率に左右されない
 
     // ---- 火力 ----
     const rests = [['硬直', 'selfLock'], ['チャージ', 'charge']] // 通常攻撃ができない時間
@@ -349,6 +356,17 @@
       if (e.body > 1) add('guard', key, title(key), `最大HP${r2(e.body)}倍${span(key)}`, maxHp * (e.body - 1) * solid * share(key));
       if (e.shield) add('guard', key, title(key), `${e.shield}ぶんのシールド × ${r1(n * odds(key))}回 × ${firm}`, Math.min(foeTotal, e.shield * n * odds(key) * solid));
       if (e.resist) add('guard', key, title(key), `${e.resist}を受けない（標準の敵の${RULE.foeStun}秒スタンを防ぐ）`, RULE.foeStun * RULE.foe, true);
+    }
+
+    // ---- 受けたダメージを返す（火力に入れる） ----
+    // 返せるのは自分が受けたぶんだけなので、30秒で受けるダメージと、倒れるまでに受けられるダメージの小さいほうまで
+    const taken = Math.min(foeTotal, lines.filter((l) => l.part === 'guard' && !l.timed).reduce((t, l) => t + l.value, 0)) / solid;
+    for (const { key } of SLOTS) {
+      const e = fx(key);
+      if (!e.reflect || (e.within ?? Infinity) < RULE.foeRange) continue;
+      const each = RULE.foe * RULE.hitInterval / solid, all = INNATE.includes(key) && e.when === 'damage';
+      add('attack', key, title(key), all ? `受けたダメージの${Math.round(e.reflect * 100)}%を返す（${T}秒か、倒れるまでに受ける${Math.round(taken)}ダメージぶん）`
+        : `前に受けた${r1(each)}ダメージの${Math.round(e.reflect * 100)}%を返す × ${r1(count(key) * odds(key))}回`, (all ? taken * odds(key) : each * count(key) * odds(key)) * e.reflect, true);
     }
 
     // ---- 立ち回り ----

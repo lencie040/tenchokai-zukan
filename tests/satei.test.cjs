@@ -140,6 +140,18 @@ test('2026年12月24日のルミフィア（聖夜）を正しく読む', () => 
   near(line(c, 'guard', 'aura'), line(c, 'guard', 'stat'), '復活100%は、体力がもう1本');
 });
 
+test('もちのーのダメージ返しを正しく読み、受けるぶんまでを火力に入れる', () => {
+  const near10 = '「もぢ〜」攻撃を受けた時、相手からの攻撃を受けたスキルの射程距離が10m以下なら受けたダメージの100%を相手に即座に与える';
+  const last15 = '「跳ね返しの極み」前回、相手からの攻撃を受けたスキルの射程距離が15m以下なら受けたダメージの100%を相手に即座に与える';
+  has(near10, { reflect: 1, within: 10, when: 'damage', range: undefined, power: undefined, drain: undefined });
+  has(last15, { reflect: 1, within: 15, when: undefined, range: undefined });
+  has('「吸」与えたダメージの30%を回復', { drain: 30, reflect: undefined });
+  const weak = chara({ hp: 5, def: 40 }, { passive: near10 }), tank = chara({ hp: 200, def: 100 }, { passive: near10 });
+  near(line(weak, 'attack', 'passive'), 230, '自分のHPまで');
+  near(line(tank, 'attack', 'passive'), 450, '30秒で受けるぶんまで');
+  assert.equal(line(chara({}, { passive: near10.replace('10m', '3m') }), 'attack', 'passive'), 0); // 標準の敵の攻撃には届かない
+});
+
 test('特殊属性の効果を「備考」から読む。ほかの行に書いてあってもよい', () => {
   const [a, b, c] = Sheet.toCharacters('キャラID,キャラ名,属性1,属性2,特殊属性,備考\n1,甲,光,飛,聖夜,\n2,乙,火,-,聖夜,メモ 特殊属性「聖夜」：自身に復活予約(100%)を付与する\n3,丙,火,-,-,ただのメモ');
   assert.deepEqual([a.aura, a.skills.aura, a.elements], ['聖夜', '「聖夜」自身に復活予約(100%)を付与する', ['光', '飛']]);

@@ -590,6 +590,7 @@
     if (line.key === 'revive') return ['復活', `HP${fmt(Math.round(line.heal))}で立ち上がった`];
     const e = Satei.readSkill(me.skills[line.key]).effects, out = [];
     if (line.shots) out.push(line.hits ? (line.damage < 1 ? '防がれた' : `${fmt(Math.round(line.damage))}ダメージ`) + (line.shots > 1 ? `（${line.shots}発中${line.hits}発）` : '') : 'はずれ');
+    if (e.reflect && line.hits) out.push(line.damage < 1 ? '防がれた' : `${fmt(Math.round(line.damage))}ダメージを返した`);
     if (e.control) { if (line.stop) out.push(`${e.controlSec}秒の${e.controlName}`); else if (!line.shots) out.push('はずれ'); }
     if (line.heal >= 1) out.push(`HP${fmt(Math.round(line.heal))}回復`);
     if (e.grant) out.push(`${me.skills.weapon ? nameOf(me, 'weapon') : '専用武器'}を手に入れた`);
@@ -704,6 +705,7 @@
             ['ダメージ', `査定と同じ計算に、決闘の${D.damage}倍と属性の相性をかける。1発ごとに±${D.spread * 100}%、腕前や調子の差として1戦ごとに±${D.luck * 100}%変わる`],
             ['属性の相性', `攻撃に乗るのは1つ目の属性だけ。得意な相手には${RULE.strong}倍（${chartText()}）、同じ属性には${RULE.same}倍`],
             ['扇形の弾幕', '近いほどたくさん当たる。半分くらい当たる近さになってから使う'],
+            ['ダメージ返し', `受けたダメージを、属性や防御力に関係なくそのまま返す。通常攻撃は射程${D.reach}mの攻撃とみなす。倒された一撃は返せない`],
             ['復活', '「戦闘開始時」の復活予約は1戦に1回'],
             ['スキル', `はじめからぜんぶ使える。使い直せるまで、アクティブは${RULE.cooldown.active}秒、スペシャルは${RULE.cooldown.special}秒（知能が高いほど早い）`],
             ['当たりやすさ', `通常攻撃はかならず当たる。スキルは${D.miss * 100}%はずれ、相手のほうが毎秒1m速いごとに、さらに${RULE.dodge * 100}%はずれる`],
@@ -746,6 +748,7 @@
         ['使える回数', `アクティブは${cd.active}秒、スペシャルは${cd.special}秒に1回（シートに再使用時間がないため、ゲームの標準の長さ）。専用武器は手に入れた数だけ`],
         ['パッシブの回数', `「攻撃ヒット時」は通常攻撃の回数、「攻撃を受けた時」は${RULE.hitInterval}秒に1回、「スキル発動時」はそのスキルを使った回数だけ出る。効果時間のあいだにまた出たら、時間だけが延びて倍率は重ならない`],
         ['扇形の弾幕', `「扇形-横幅◯m」に広がる弾は、${RULE.foeRange}m先の敵に当たる数だけ。1体の幅は${RULE.body}mとする`],
+        ['ダメージ返し', `受けたダメージと同じ量を火力に入れる。返せるのは、${RULE.time}秒か、倒れるまでに受けるぶんまで。通常攻撃も射程${RULE.foeRange}mの攻撃として返せる`],
         ['特殊属性', '「備考」に書かれた効果を読む。相性の倍率には関係しない。「戦闘開始時」の効果は1戦に1回'],
         ['チャージ・硬直', 'そのあいだは通常攻撃ができない'],
         ['回復', `「攻撃が当たるたび」などの条件も数える。${RULE.time}秒で受ける${total}ダメージより多くは数えない`],

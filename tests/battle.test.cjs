@@ -135,3 +135,14 @@ test('特殊属性の復活と、扇形の弾幕・つめて離れる技が、�
   Battle.fight(move, Battle.prepare(foe, chara(1, {})), 7919, (e) => { if (e.type === 'hp') gaps.push(e.gap); });
   assert.ok(Math.max(...gaps) > 20); // 離れてから、また近づく
 });
+
+test('受けたダメージを返す。射程の長い攻撃は返せず、返されて倒れることもある', () => {
+  const mirror = (m) => ({ passive: `「返」攻撃を受けた時、相手からの攻撃を受けたスキルの射程距離が${m}m以下なら受けたダメージの100%を相手に即座に与える` });
+  const foe = chara(2, {}), base = rate(chara(1, {}), foe);
+  assert.ok(rate(chara(1, {}, mirror(10)), foe) > base + 0.3);
+  assert.equal(rate(chara(1, {}, mirror(5)), foe), base); // 通常攻撃は射程10m
+  const wall = chara(1, { hp: 300, atk: 0, spd: 0 }, mirror(10)), glass = chara(2, { hp: 0, atk: 300, def: 0 });
+  assert.ok(rate(wall, glass) > 0.9);
+  const show = Battle.predict(chara(1, { hp: 200 }, { special: '「極」前回、相手からの攻撃を受けたスキルの射程距離が15m以下なら受けたダメージの100%を相手に即座に与える' }), foe).replay();
+  assert.ok(show.lines.some((l) => l.key === 'special' && l.damage > 0));
+});
