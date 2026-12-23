@@ -41,6 +41,10 @@
     return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : '';
   };
 
+  // 属性の別の書き方は、ゲームと同じ名前にそろえる
+  const ALIAS = { 炎: '火', 雷: '電', 電気: '電' };
+  const element = (v) => ALIAS[v] || v;
+
   function toCharacters(csv) {
     const [head, ...rows] = parseCSV(csv);
     if (!head || !head.some((h) => h.trim() === 'キャラ名')) throw new Error('「キャラ名」の列が見つかりません');
@@ -64,7 +68,7 @@
         cost: number(get('コスト')), costText: get('コスト'), date: day(get('登場日')),
         world: get('世界線'), galaxy: get('銀河'), system: get('星系'), planet: get('惑星'), country: get('国'),
         stats, sum: filled ? Object.values(stats).reduce((a, b) => a + b, 0) : null,
-        elements: [get('属性1'), get('属性2')].filter((v, i, a) => !blank(v) && a.indexOf(v) === i),
+        elements: [get('属性1'), get('属性2')].map(element).filter((v, i, a) => !blank(v) && a.indexOf(v) === i),
         skills: {
           active: get('アクティブスキル'), passive: get('パッシブスキル'),
           special: get('スペシャルスキル'), weapon: get('専用武器'),

@@ -72,6 +72,12 @@ test('スペシャルをきっかけに出るパッシブは、スペシャル�
   assert.ok(rate(chara(1, {}, { passive: '「泉」攻撃ヒット時、自身のHPを3秒の間、毎秒7ずつ回復する' }), foe) > rate(chara(1, {}), foe) + 0.05);
 });
 
+test('時間をかけて落ちる攻撃は、そのぶん遅れて当たる', () => {
+  const lines = Battle.predict(chara(1, {}, { special: '「隕石」30m先に隕石を5秒かけて落とす。当たった敵は威力99のダメージ' }), chara(2, { hp: 200 }), { fights: 50 }).replay().lines;
+  const first = lines.find((l) => l.key === 'special' && l.hits);
+  assert.ok(first.at - first.t >= 4.9 && first.at - first.t <= 5.2, `${first.at - first.t}秒`);
+});
+
 test('専用武器は、手に入れた数だけ使える', () => {
   const weapon = '「大砲」前方15mへ威力50の弾を1つ放つ', foe = chara(2, { hp: 200 });
   const lines = Battle.predict(chara(1, {}, { special: '「補給」専用武器「大砲」を2つ手にいれる', weapon }), foe, { fights: 50 }).replay().lines;

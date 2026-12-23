@@ -134,6 +134,7 @@
       : /(?:攻撃|弾)[^。]{0,6}?(?:ヒット|命中|当た|当て)[^。]{0,3}?(?:時|とき|たび|際|と)|攻撃(?:する|した)?(?:時|とき|たび|際)/.test(s) ? 'hit'
         : cue ? { アクティブ: 'active', スペシャル: 'special' }[cue[1]] || 'skill' : undefined;
     if (e.power) e.charge = find(s, N + '秒(?:の)?間?(?:[^。、「」0-9]+を)?(?:溜め|貯め|ため|蓄え|チャージ)') ?? undefined;
+    if (e.power) e.delay = find(s, N + '秒(?:かけて|後に?|遅れて)[^。]*?(?:落と|落ち|降|着弾|爆発)') ?? undefined; // 当たるまでの間（対戦予想で使う）
     const again = find(s, N + '%の確率で[^。]*?(?:もう一回|もう1回|再度|再び|連続で)');
     if (again) e.again = again / 100;
     const chance = again ? null : find(s, N + '%の確率');

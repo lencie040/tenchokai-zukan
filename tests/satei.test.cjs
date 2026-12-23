@@ -46,6 +46,17 @@ test('2026年12月23日に増えた2体のスキル文を正しく読む', () =>
   has('「だおんに」2.5秒間力を溜めチャージし、自身の13m先に半径12mの威力75の氷の球を落とす。', { power: 75, hits: 1, range: 13, charge: 2.5 });
 });
 
+test('フィレイシェーのスキル文を正しく読む', () => {
+  has('「くらいなさい！」お菓子の双剣で斬る。前方5mに威力50のダメージ', { power: 50, hits: 1, range: 5, delay: undefined });
+  has('「いくわよ！」常時攻撃力1.3倍', { attack: 1.3, lasts: undefined, when: undefined });
+  has('「わたしが世界を守るの！」半径25mの大きなチョコの隕石を自身から30m先に5秒かけて落とす。当たった敵は威力99のダメージ', { power: 99, hits: 1, range: 30, delay: 5, charge: undefined, travel: undefined });
+});
+
+test('属性の別の書き方は、ゲームと同じ名前にそろえる', () => {
+  const [c] = Sheet.toCharacters('キャラID,キャラ名,属性1,属性2\n1,テスト,炎,雷');
+  assert.deepEqual(c.elements, ['火', '電']);
+});
+
 test('これから出てきそうな書き方も読む', () => {
   has('「祈り」最大HPの4分の1を回復', { heal: 25, healRate: true });
   has('「祈り」自身のHPを半分回復', { heal: 50, healRate: true });

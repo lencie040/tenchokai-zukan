@@ -160,7 +160,7 @@
       if (!again) { if (s.owned) me.stock--; else me.ready[key] = t + s.wait; }
       tell?.({ t, who: me.i, type: 'use', key, cast, again, shots: e.power ? e.hits : 0 });
       me.lock = end; me.busy = Math.max(end, t + DUEL.cast); me.next += me.busy - t; // 溜めと硬直のあいだは、動けない
-      const land = from + gap / DUEL.flight;
+      const land = from + (e.delay || gap / DUEL.flight);
       if (e.power) for (let i = 0; i < e.hits; i++) me.shots.push({ at: land + i * s.beat, e, key, cast });
       else if (e.control) me.shots.push({ at: land, e, key, cast });
       apply(me, e, key, cast);
