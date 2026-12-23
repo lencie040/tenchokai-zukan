@@ -37,7 +37,21 @@ test('2026年12月22日の6体のスキル文を正しく読む', () => {
   has('「ｷﾞｬｯ」2秒の間光を溜めチャージし、自身の20m先に半径7mの威力99の光の球を落とす。', { power: 99, hits: 1, range: 20, charge: 2 });
 });
 
+test('2026年12月23日に増えた2体のスキル文を正しく読む', () => {
+  has('「レンシェー♪」自身の周囲5mの敵をスタン(2秒)させ、後方へ20mジャンプ', { control: 2, controlName: 'スタン', range: 5, travel: 20, go: 'back' });
+  has('「レシェ？」スペシャルスキル発動時、25%の確率で自身のHPを最大HPの1/3回復', { heal: 33.3333, healRate: true, healWhen: 'use', when: 'special', chance: 0.25 });
+  has('「ひどいレシェ...！」2秒間木のハンマーの力を貯めチャージし、自身から5m先までに威力50のダメージ', { power: 50, hits: 1, range: 5, charge: 2 });
+  has('「おんににーに」2秒間力を溜めチャージし、自身の17m先に半径9mの威力30の氷の球を落とす。', { power: 30, hits: 1, range: 17, charge: 2 });
+  has('「あんにょ」攻撃ヒット時、自身のHPを3秒の間、毎秒即座に7ずつ回復する', { heal: 7, healRate: undefined, healWhen: 'second', lasts: 3, when: 'hit' });
+  has('「だおんに」2.5秒間力を溜めチャージし、自身の13m先に半径12mの威力75の氷の球を落とす。', { power: 75, hits: 1, range: 13, charge: 2.5 });
+});
+
 test('これから出てきそうな書き方も読む', () => {
+  has('「祈り」最大HPの4分の1を回復', { heal: 25, healRate: true });
+  has('「祈り」自身のHPを半分回復', { heal: 50, healRate: true });
+  has('「逆境」HPが1/4以下のとき攻撃力が2倍になる', { pinch: true, pinchAt: 0.25 });
+  has('「調子」スキル発動時、5秒の間攻撃力が1.2倍になる', { when: 'skill', lasts: 5 });
+  has('「調子」アクティブスキル発動時、HPを20回復', { when: 'active', heal: 20 });
   has('「紅蓮」威力40の炎を前方12mに3発放つ', { power: 40, hits: 3, range: 12 });
   has('「連撃」威力１２の斬撃を5回ヒットさせる', { power: 12, hits: 5 });
   has('「隕石」威力80の隕石を前方30mに落とす。当たった敵を1秒スタンさせる', { power: 80, range: 30, control: 1 });
@@ -104,6 +118,10 @@ test('パッシブは、きっかけの回数だけ効く', () => {
   near(line(chara({}, { passive: '「追撃」攻撃ヒット時、威力10の追加ダメージ' }), 'attack', 'passive'), 10 * atk * T / speed, '攻撃ヒット時');
   near(line(chara({}, { passive: '「おかえし」攻撃を受けた時、30%の確率で威力20の弾を1つ放つ' }), 'attack', 'passive'), 20 * atk * 0.3 * T / hitInterval, '攻撃を受けた時');
   near(line(chara({}, { passive: '「甲羅」攻撃を受けた時、7秒の間防御力バフ(1.5倍)をかける' }), 'guard', 'passive'), hp * 0.5 * 0.5, '切れる前にかけ直される');
+  near(line(chara({}, { passive: '「泉」攻撃ヒット時、自身のHPを3秒の間、毎秒5ずつ回復する' }), 'guard', 'passive'), 5 * T * 1.5, '切れる前に続けて当たる');
+  const n = T / Satei.RULE.cooldown.special, bang = '「爆発」前方10mに威力50の爆発を起こす', pray = '「祈り」スペシャルスキル発動時、25%の確率で最大HPの1/3回復';
+  near(line(chara({}, { special: bang, passive: pray }), 'guard', 'passive'), hp / 3 * 1.5 * 0.25 * n, 'スペシャルを使った回数だけ');
+  near(line(chara({}, { active: bang, passive: pray }), 'guard', 'passive'), 0, 'アクティブでは出ない');
   near(line(chara({}, { passive: '「しびれ肌」攻撃を受けた時、敵を1秒スタンさせる' }), 'control', 'passive'), foe * T / (hitInterval + 1), '止めているあいだは次のきっかけが来ない');
 });
 

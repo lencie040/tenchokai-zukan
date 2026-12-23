@@ -153,7 +153,7 @@
       return e.power || e.grant || (e.control && t >= foe.stop && stops(foe, e))
         || (e.heal && e.healWhen !== 'hit' && p.maxHp - me.hp >= (e.healRate ? p.maxHp * e.heal / 100 : e.heal) * (e.healWhen === 'second' ? e.lasts ?? RULE.lasting : 1))
         || (BOOSTS.some((k) => e[k]) && t >= (me.until[key] ?? 0)) || (e.immune && near) || ((e.shield || e.body) && !me.shield)
-        || (e.revive && !me.revive) || (e.travel && !aims && near) || (p.passive.when === 'skill' && key === 'active' && near);
+        || (e.revive && !me.revive) || (e.travel && !aims && near) || ([key, 'skill'].includes(p.passive.when) && near);
     };
     const use = (me, s, again) => {
       const { key, e } = s, { p } = me, cast = ++casts, from = t + (e.charge || 0), end = from + (e.selfLock || 0);
@@ -165,9 +165,9 @@
       else if (e.control) me.shots.push({ at: land, e, key, cast });
       apply(me, e, key, cast);
       if (e.go) gap = e.go === 'back' ? gap + e.travel : e.go === 'ride' ? Math.abs(e.travel - gap) : Math.max(1, gap - e.travel);
-      if (key !== 'active' || again) return;
-      spark(me, 'skill');
-      if (p.passive.again && roll() < p.passive.again) me.echo = s;
+      if (key === 'weapon' || again) return;
+      spark(me, p.passive.when === 'skill' ? 'skill' : key);
+      if (key === 'active' && p.passive.again && roll() < p.passive.again) me.echo = s;
     };
     const basic = { e: { power: RULE.basicPower }, key: 'basic', cast: 0 };
     const act = (me) => {

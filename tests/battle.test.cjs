@@ -65,6 +65,13 @@ test('スキルは、書かれたとおりに効く', () => {
   })) assert.ok(rate(chara(1, {}, skills), other) > base + 0.05, name);
 });
 
+test('スペシャルをきっかけに出るパッシブは、スペシャルのときだけ効く', () => {
+  const bang = '「弾」前方12mに威力40の弾を1つ放つ', pray = '「祈り」スペシャルスキル発動時、最大HPの1/3回復', foe = chara(3, {});
+  assert.ok(rate(chara(1, {}, { special: bang, passive: pray }), foe) > rate(chara(1, {}, { special: bang }), foe));
+  assert.equal(rate(chara(1, {}, { active: bang, passive: pray }), foe), rate(chara(1, {}, { active: bang }), foe));
+  assert.ok(rate(chara(1, {}, { passive: '「泉」攻撃ヒット時、自身のHPを3秒の間、毎秒7ずつ回復する' }), foe) > rate(chara(1, {}), foe) + 0.05);
+});
+
 test('専用武器は、手に入れた数だけ使える', () => {
   const weapon = '「大砲」前方15mへ威力50の弾を1つ放つ', foe = chara(2, { hp: 200 });
   const lines = Battle.predict(chara(1, {}, { special: '「補給」専用武器「大砲」を2つ手にいれる', weapon }), foe, { fights: 50 }).replay().lines;
