@@ -81,6 +81,8 @@ input::placeholder { color: #776da2; opacity: 1; }
 
 /* 札 */
 .rank { display: inline-block; padding: 0 7px; border-radius: 6px; font-size: 12px; font-weight: 900; line-height: 18px; color: #fff; background: #726b93; }
+.rank[data-r=Z] { background: linear-gradient(100deg, #1d2a5c, #8c2347 60%, #a8620a); }
+.second { display: block; font-size: 12px; font-weight: 700; line-height: 1.35; color: var(--ink-2); }
 .rank[data-r=SSS] { background: linear-gradient(100deg, #b87400, #c93a83 55%, #3d6fd0); }
 .rank[data-r=SS] { background: linear-gradient(120deg, #cb4590, #7a41c6); }
 .rank[data-r=S] { background: linear-gradient(120deg, #cc6417, #bd4023); }
@@ -162,6 +164,7 @@ input::placeholder { color: #776da2; opacity: 1; }
 .stand { position: relative; margin-top: 12px; isolation: isolate; }
 .thunderhead { position: absolute; left: 0; bottom: -44px; display: block; }
 .podium { --stage: 250px; --cap: 118px; --up1: 64px; --up2: 26px; position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 250px)); justify-content: center; align-items: end; }
+.podium:has(.second) { --cap: 136px; } .step .second, .step .nm { flex: none; }
 .step { position: relative; height: calc(var(--stage) + var(--cap) + var(--up)); --up: 0px; }
 .s1 { order: 2; } .s2 { order: 1; } .s3 { order: 3; } .step[data-place="1"] { --up: var(--up1); } .step[data-place="2"] { --up: var(--up2); }
 .step .who { bottom: auto; height: calc(var(--stage) + var(--cap)); }
@@ -170,7 +173,7 @@ input::placeholder { color: #776da2; opacity: 1; }
 .step .cap { height: calc(var(--cap) - 28px); }
 .place { font-weight: 800; font-size: 14px; } .place b { font-size: 25px; font-weight: 900; line-height: 1; }
 .step .place { padding: 1px 14px 2px; border-radius: 99px; background: var(--mist); } [data-place="1"] .place { background: var(--gold); color: #3d2a00; }
-.step .nm { margin-top: 5px; font-size: 18px; -webkit-line-clamp: 1; } .step .score { font-size: 20px; font-weight: 900; line-height: 1.2; }
+.step .second { max-width: 100%; margin: 4px 0 -4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .step .nm { margin-top: 5px; font-size: 18px; -webkit-line-clamp: 1; } .step .score { font-size: 20px; font-weight: 900; line-height: 1.2; }
 .step .who:hover .nm { color: var(--pink); }
 .ranks .panel { position: relative; z-index: 2; margin-top: 0; padding: 18px 24px 22px; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 2px 8px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
@@ -302,7 +305,7 @@ summary { width: fit-content; margin-top: 12px; padding: 5px 16px; border-radius
   .battle > .panel { padding: 18px 16px 24px; } .odds { grid-template-columns: 1fr 1fr; gap: 4px 8px; } .odds > strong { font-size: 52px; } .odds h2 { grid-area: 1 / 1 / 2 / 3; padding: 0; font-size: 19px; } .odds h2 small { font-size: 13px; } .edges { grid-template-columns: 1fr auto; } .edges > :nth-child(2) { grid-area: 1 / 1 / 2 / 3; justify-self: center; } .edges b { font-size: 16px; }
   .keys { grid-template-columns: 1fr; min-height: 420px; } .chart { height: 210px; } .moves li { grid-template-columns: 1fr 62px 1fr; font-size: 14px; } .moves div span:not(.sr) { font-size: 12px; } .facing { grid-template-columns: 1fr; gap: 14px; } .facing li { grid-template-columns: 3.5em 1fr 4.6em 1fr 3.5em; gap: 7px; } .facing b { font-size: 15px; } .battle .legend span { display: inline; }
   .picker-head { padding: 16px 18px 12px; } .picker h2 { font-size: 17px; white-space: nowrap; } .roster { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 10px 8px 16px; } .roster a { gap: 8px; font-size: 14px; } .roster .mini { width: 50px; height: 50px; }
-  .podium { --stage: 158px; --cap: 104px; --up1: 44px; --up2: 18px; padding: 0 14px; } .step .nm { font-size: 14px; } .step .score { font-size: 17px; } .place b { font-size: 21px; }
+  .podium { --stage: 158px; --cap: 104px; --up1: 44px; --up2: 18px; padding: 0 14px; } .podium:has(.second) { --cap: 122px; } .step .nm { font-size: 14px; } .step .score { font-size: 17px; } .place b { font-size: 21px; }
   .panel { width: calc(100% - 20px); border-radius: 22px; } .ranks .panel { padding: 14px 12px 16px; } .legend { gap: 2px 14px; } .legend span { display: none; }
   .row { grid-template-columns: 34px 46px 1fr auto; gap: 6px 10px; padding: 10px 4px; } .row .mini { width: 46px; height: 46px; } .row .parts { grid-column: 1 / -1; grid-row: 2; } .row .score { font-size: 19px; } .rname strong { font-size: 16px; }
   .sheet { width: 100%; padding: 24px 20px 26px; } .chara { padding: 12px 10px 48px; gap: 14px; } .back { margin-left: 6px; } .verdict { grid-template-columns: 1fr; padding: 16px 18px; } .big { display: grid; grid-template-columns: 1fr auto; align-items: end; } .big h2 { grid-column: 1 / -1; } .big strong { font-size: 44px; }

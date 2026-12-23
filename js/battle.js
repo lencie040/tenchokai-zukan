@@ -12,7 +12,7 @@
   else root.Battle = api;
 })(typeof self !== 'undefined' ? self : this, function (Satei) {
   'use strict';
-  const { RULE, SLOTS, STATS, CHART, element, splitSkill, readSkill, convert } = Satei;
+  const { RULE, SLOTS, INNATE, STATS, landed, CHART, element, splitSkill, readSkill, convert } = Satei;
 
   const DUEL = {
     fights: 1000,  // 何回戦わせて勝率を出すか
@@ -50,14 +50,15 @@
       const e = fx[key];
       return {
         key, e, aims: !!(e.power || e.control), owned: key === 'weapon' && !!giver, // owned = 手に入れた数だけ使える
-        range: e.range ?? Math.max(DUEL.reach, e.travel || 0),
+        // 扇形に広がる攻撃は、半分くらい当たる近さまで待ってから使う
+        range: e.fan ? Math.min(e.range, 2 * RULE.body * e.range / e.fan) : e.range ?? Math.max(DUEL.reach, e.travel || 0),
         wait: RULE.cooldown[key === 'active' ? 'active' : 'special'] / body.haste,
         beat: e.hitsWhy === '毎秒' ? 1 : e.stream ? RULE.tick : 0, // 続けて当たる間隔（秒）
       };
     });
     const ranges = kit.filter((s) => s.aims).map((s) => s.range);
     return {
-      ...body, def: st.def, passive, kit, edge: plain ? 1 : element(c.elements, foe.elements),
+      ...body, def: st.def, passive, kit, innate: INNATE.filter((k) => fx[k]).map((key) => ({ key, e: fx[key] })), edge: plain ? 1 : element(c.elements, foe.elements),
       reach: Math.max(DUEL.reach, ...ranges), near: Math.min(DUEL.reach, ...ranges), // いちばん遠くから届く距離と、近づきたい距離（m）
       boosts: SLOTS.filter(({ key }) => fx[key] && BOOSTS.some((k) => fx[key][k])).map(({ key }) => ({ key, e: fx[key] })),
     };
@@ -90,8 +91,8 @@
     };
     // 自分にかかる効果
     const apply = (me, e, key, cast) => {
-      const one = e.heal && (e.healRate ? me.p.maxHp * e.heal / 100 : e.heal), long = e.lasts ?? (key === 'passive' ? Infinity : RULE.lasting);
-      if (e.healWhen === 'use' || (e.healWhen === 'hit' && key === 'passive')) heal(me, one, cast);
+      const one = e.heal && (e.healRate ? me.p.maxHp * e.heal / 100 : e.heal), long = e.lasts ?? (INNATE.includes(key) ? Infinity : RULE.lasting);
+      if (e.healWhen === 'use' || (e.healWhen === 'hit' && INNATE.includes(key))) heal(me, one, cast);
       if (e.healWhen === 'second' || e.healWhen === 'every') { me.mend = one / (e.healEach || 1); me.mendEnd = t + long; me.mendCast = cast; }
       if (BOOSTS.some((k) => e[k])) { me.until[key] = t + long; me.level++; }
       if (e.immune) me.safe = Math.max(me.safe, t + e.immune);
@@ -99,20 +100,20 @@
       if (e.revive) me.revive = e.revive;
       if (e.grant) me.stock += e.grant;
     };
-    const stops = (me, e) => e.control && me.p.passive.resist !== e.controlName && me.p.passive.resist !== 'デバフ';
+    const stops = (me, e) => e.control && !me.p.innate.some(({ e: x }) => x.resist === e.controlName || x.resist === 'デバフ');
     const hold = (me, e, key, cast) => { // me を止める
       if (!stops(me, e)) return;
       me.stop = Math.max(me.stop, t + e.control);
       if (PIN.test(e.controlName)) me.pin = me.stop;
       tell?.({ t, who: 1 - me.i, type: 'stop', key, cast, value: e.control });
     };
-    // パッシブのきっかけ
-    const spark = (me, when) => {
-      const e = me.p.passive;
-      if (e.when !== when || (e.chance && roll() >= e.chance) || (e.pinch && me.hp > me.p.maxHp * e.pinchAt)) return;
-      if (e.power) for (let i = 0; i < e.hits; i++) me.shots.push({ at: t + DUEL.step, e, key: 'passive', cast: 0 });
-      else if (e.control) hold(me.foe, e, 'passive');
-      apply(me, e, 'passive');
+    // パッシブと特殊属性のきっかけ
+    const spark = (me, when) => { for (const { key, e } of me.p.innate) if (e.when === when) trigger(me, e, key); };
+    const trigger = (me, e, key) => {
+      if ((e.chance && roll() >= e.chance) || (e.pinch && me.hp > me.p.maxHp * e.pinchAt)) return;
+      if (e.power) for (let i = 0; i < e.hits; i++) me.shots.push({ at: t + DUEL.step, e, key, cast: 0 });
+      else if (e.control) hold(me.foe, e, key);
+      apply(me, e, key);
     };
     const strike = (me, { e, key, cast }) => {
       const { p, foe } = me;
@@ -127,8 +128,8 @@
         tell?.({ t, who: me.i, type: 'hit', key, cast, value: v });
         if (v > 0) {
           if (e.drain || p.passive.drain) heal(me, v * (e.drain || p.passive.drain) / 100, e.drain && cast);
-          if (e.healWhen === 'hit' && key !== 'passive') heal(me, e.healRate ? p.maxHp * e.heal / 100 : e.heal, cast);
-          if (key !== 'passive') spark(me, 'hit'); // 追加ダメージが、また追加ダメージを呼ぶことはない
+          if (e.healWhen === 'hit' && !INNATE.includes(key)) heal(me, e.healRate ? p.maxHp * e.heal / 100 : e.heal, cast);
+          if (!INNATE.includes(key)) spark(me, 'hit'); // 追加ダメージが、また追加ダメージを呼ぶことはない
           if (foe.hp > 0) spark(foe, 'damage');
         }
       }
@@ -154,10 +155,11 @@
       tell?.({ t, who: me.i, type: 'use', key, cast, again, shots: e.power ? e.hits : 0 });
       me.lock = end; me.busy = Math.max(end, t + DUEL.cast); me.next += me.busy - t; // 溜めと硬直のあいだは、動けない
       const land = from + (e.delay || gap / DUEL.flight);
-      if (e.power) for (let i = 0; i < e.hits; i++) me.shots.push({ at: land + i * s.beat, e, key, cast });
+      if (e.power) for (let i = 0, n = landed(e, Math.max(1, gap)); i < n; i++) me.shots.push({ at: land + i * s.beat, e, key, cast });
       else if (e.control) me.shots.push({ at: land, e, key, cast });
       apply(me, e, key, cast);
-      if (e.go) gap = e.go === 'back' ? gap + e.travel : e.go === 'ride' ? Math.abs(e.travel - gap) : Math.max(1, gap - e.travel);
+      if (e.back) gap = Math.max(1, gap - e.travel) + e.back;
+      else if (e.go) gap = e.go === 'back' ? gap + e.travel : e.go === 'ride' ? Math.abs(e.travel - gap) : Math.max(1, gap - e.travel);
       if (key === 'weapon' || again) return;
       spark(me, p.passive.when === 'skill' ? 'skill' : key);
       if (key === 'active' && p.passive.again && roll() < p.passive.again) me.echo = s;
@@ -174,7 +176,7 @@
     };
 
     const end = (win, over) => ({ win: win.i, t, over, rest: Math.max(0, win.hp / win.p.maxHp), left: two.map((x) => Math.max(0, x.hp / x.p.maxHp)) });
-    for (const me of two) if (!me.p.passive.when) apply(me, me.p.passive, 'passive'); // いつも効いているパッシブ
+    for (const me of two) for (const { key, e } of me.p.innate) if (!e.when) apply(me, e, key); // いつも効いているもの・はじめから付いているもの
     for (let n = 0; n * DUEL.step < DUEL.time; n++) {
       t = n * DUEL.step;
       let walk = 0; // 射程の短いほうが近づく。届く距離に入ったら、長いほうも自分の間合いまで寄る

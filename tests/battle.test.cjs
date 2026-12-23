@@ -121,3 +121,17 @@ test('どんなスキル文が来ても、止まらずに予想できる', () =>
     assert.ok(Number.isFinite(r.rate) && r.replay().curve.length > 1, `${key} ${t}`);
   }
 });
+
+test('特殊属性の復活と、扇形の弾幕・つめて離れる技が、戦いに反映される', () => {
+  const kit = { active: '「弾」前方12mに威力40の弾を1つ放つ' }, foe = chara(2, {}, kit), base = rate(chara(1, {}, kit), foe);
+  const holy = { ...kit, aura: '「聖夜」戦闘開始時、自身に復活予約(100%)を付与する(CT50s)' };
+  assert.ok(rate(chara(1, {}, holy), foe) > base + 0.3);
+  const show = Battle.predict(chara(1, {}, holy), chara(2, { atk: 200 }, kit)).replay();
+  assert.ok(show.lines.filter((l) => l.key === 'revive').length <= 1); // 1戦に1回だけ
+  const fan = (width) => ({ active: `「扇」前方25m(扇形-横幅${width}m)へ威力30の弾幕を計10発放つ` });
+  assert.ok(rate(chara(1, {}, fan(4)), chara(2, { hp: 200 })) >= rate(chara(1, {}, fan(40)), chara(2, { hp: 200 }))); // 広がるほど、1体には当たりにくい
+  const move = Battle.prepare(chara(1, {}, { active: '「往復」前方25mへ突進し、当たった敵は威力30のダメージ。その後、後方へ25mジャンプ' }), foe);
+  const gaps = [];
+  Battle.fight(move, Battle.prepare(foe, chara(1, {})), 7919, (e) => { if (e.type === 'hp') gaps.push(e.gap); });
+  assert.ok(Math.max(...gaps) > 20); // 離れてから、また近づく
+});

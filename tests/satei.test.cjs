@@ -129,6 +129,30 @@ test('力の差が大きい相手との相性は数えない', () => {
   assert.ok(Math.abs(weight(2 / (close + apart)) - 0.5) < 0.01);
 });
 
+test('2026年12月24日のルミフィア（聖夜）を正しく読む', () => {
+  has('「いっくよ〜！」前方25mへ突進し、当たった敵は威力30のダメージ。その後、後方へ25mジャンプ', { power: 30, hits: 1, travel: 25, go: 'dash', back: 25 });
+  has('「あたしの本気よ！」前方25m(扇形-横幅10m)へ均等に威力30の弾幕を計10発放つ', { power: 30, hits: 10, range: 25, fan: 10 });
+  has('「聖夜」戦闘開始時、自身に復活予約(100%)を付与する(CT50s)', { revive: 1, when: undefined, faster: undefined, chance: undefined });
+  has('「ふえぇぇぇ」前方20mへ威力30の弾幕を放ち、後方へ9mジャンプ', { travel: 9, go: 'back', back: undefined, fan: undefined });
+  const fan = read('「扇」前方25m(扇形-横幅10m)へ威力30の弾幕を計10発放つ');
+  assert.deepEqual([25, 10, 5, 1].map((d) => Satei.landed(fan, d)), [2, 5, 10, 10]); // 近いほどたくさん当たる
+  const c = chara({}, { aura: '「聖夜」戦闘開始時、自身に復活予約(100%)を付与する(CT50s)' });
+  near(line(c, 'guard', 'aura'), line(c, 'guard', 'stat'), '復活100%は、体力がもう1本');
+});
+
+test('特殊属性の効果を「備考」から読む。ほかの行に書いてあってもよい', () => {
+  const [a, b, c] = Sheet.toCharacters('キャラID,キャラ名,属性1,属性2,特殊属性,備考\n1,甲,光,飛,聖夜,\n2,乙,火,-,聖夜,メモ 特殊属性「聖夜」：自身に復活予約(100%)を付与する\n3,丙,火,-,-,ただのメモ');
+  assert.deepEqual([a.aura, a.skills.aura, a.elements], ['聖夜', '「聖夜」自身に復活予約(100%)を付与する', ['光', '飛']]);
+  assert.equal(b.skills.aura, a.skills.aura);
+  assert.deepEqual([c.aura, c.skills.aura], ['', '']);
+  assert.equal(Satei.readSkill('「謎」').unread, true); // 効果が書かれていなければ「数値なし」と出る
+});
+
+test('どんなに動いても、かわせる量には上限がある', () => {
+  const a = Satei.assess(chara({ spd: 200, int: 400 }, { active: '「走」前方50mへ突進し、当たった敵は威力30のダメージ。その後、後方へ50mジャンプ' }));
+  near(a.parts.move, Satei.RULE.dodgeMax * Satei.RULE.foe * Satei.RULE.time);
+});
+
 test('希少性は、持っているキャラが少ない能力ほど高い', () => {
   const heal = '「癒」自身のHPを10回復', stun = '「止」前方4mの相手を2秒スタンさせる', float = '「浮」2秒間ダメージを受けない';
   const make = (...skills) => skills.map((active, i) => ({ ...chara({}, { active }), id: i + 1, elements: ['火'] })); // 属性は全員同じなので0点

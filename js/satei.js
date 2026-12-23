@@ -24,7 +24,9 @@
     barrage: 3,       // 数が書かれていない「弾幕」が1回で当たる数
     tick: 0.4,        // 「◯秒間放つ」攻撃が当たる間隔（秒）
     lasting: 9,       // 効果時間が書かれていないフィールドやバフの長さ（秒）
+    body: 2,          // 扇形に広がる弾が、1体に当たる幅（m）。ゲームの弾と体の大きさ
     dodge: 0.1,       // 移動速度が1m/秒速いごとに、攻撃をかわせる割合
+    dodgeMax: 0.9,    // どんなに動いても、かわせるのはこの割合まで
     safeMeters: 10,   // この距離（m）を一気に動くと、1秒ぶんの攻撃をかわせる
     // 属性の相性。倍率はゲームと同じ
     strong: 1.5,      // 得意な属性へのダメージ
@@ -96,6 +98,7 @@
       e.hits = count ?? (/弾幕/.test(s) ? RULE.barrage : stream ? Math.floor(stream / RULE.tick + 1e-9) : 1);
       e.hitsWhy = count ? '' : /弾幕/.test(s) ? '弾幕' : stream ? stream + '秒間' : '';
       if (stream) e.stream = stream;
+      if (e.hits > 1) e.fan = find(s, '扇形[^。]*?横幅' + N + 'm') ?? undefined; // いちばん遠くでの広がり（m）
     }
     const dot = find(s, '毎秒' + N + '(?:の)?ダメージ');
     if (dot) { e.power = dot; e.hits = seconds(s.replace(/毎秒/g, '')) || RULE.lasting; e.hitsWhy = '毎秒'; }
@@ -106,8 +109,10 @@
 
     // 自分が動く距離
     const go = '(?:ジャンプ|突進|ダッシュ|後退|回避|移動|跳|滑走|瞬間移動|テレポート|ワープ)';
-    e.travel = find(s, N + 'm(?:先)?(?:へ|に|まで|を)?(?:、)?' + go) ?? find(s, '(?:搭乗|乗っ)[^。]*?' + N + 'm') ?? undefined;
+    const moves = [...s.matchAll(new RegExp('(後方|後ろ)?(?:へ|に)?' + N + 'm(?:先)?(?:へ|に|まで|を)?(?:、)?(' + go + ')', 'g'))].map((m) => ({ back: !!m[1] || m[3] === '後退', m: Number(m[2]) }));
+    e.travel = moves[0]?.m ?? find(s, '(?:搭乗|乗っ)[^。]*?' + N + 'm') ?? undefined;
     if (e.travel) e.go = /後方|後ろ|後退/.test(s) ? 'back' : /搭乗|乗っ|乗り/.test(s) ? 'ride' : 'dash'; // 離れる・乗って通りぬける・つめる
+    if (moves.length > 1 && !moves[0].back && moves[1].back) { e.go = 'dash'; e.back = moves[1].m; } // つめてから離れる
 
     // 回復・復活
     const heal = s.match(new RegExp(N + '(%?)(?:ずつ|ほど|だけ|ぶん|分)?(?:を)?回復'));
@@ -187,7 +192,11 @@
   const SLOTS = [
     { key: 'active', name: 'アクティブ' }, { key: 'passive', name: 'パッシブ' },
     { key: 'special', name: 'スペシャル' }, { key: 'weapon', name: '専用武器' },
+    { key: 'aura', name: '特殊属性' },
   ];
+  const INNATE = ['passive', 'aura']; // 使わなくても効いているもの
+  // 扇形に広がる攻撃が、d メートル先の1体に当たる数
+  const landed = (e, d) => (e.fan ? Math.max(1, Math.round(e.hits * Math.min(1, RULE.body / (e.fan * d / (e.range || d))))) : e.hits);
   const STATS = ['hp', 'atk', 'def', 'com', 'spd', 'int'];
   const r1 = (n) => Math.round(n * 10) / 10;
   const r2 = (n) => Math.round(n * 100) / 100;
@@ -207,7 +216,7 @@
     ['復活', (e) => e.revive], ['無敵', (e) => e.immune], ['回復', (e) => e.heal || e.drain], ['シールド', (e) => e.shield],
     ['攻撃力アップ', (e) => e.attack > 1], ['攻撃速度アップ', (e) => e.rapid > 1], ['防御力アップ', (e) => e.armor > 1], ['ダメージ軽減', (e) => e.cut],
     ['最大HPアップ', (e) => e.body > 1], ['移動速度アップ', (e) => e.speed > 1], ['スキルの再発動', (e) => e.again], ['再使用の短縮', (e) => e.faster],
-    ['突進', (e) => e.go === 'dash'], ['後方への回避', (e) => e.go === 'back'], ['乗り物', (e) => e.go === 'ride'],
+    ['突進', (e) => e.go === 'dash'], ['後方への回避', (e) => e.go === 'back' || e.back], ['乗り物', (e) => e.go === 'ride'],
   ];
   // そのキャラが持つ能力と属性 → [{ name, from, scale }]。同じものは1回だけ
   function traits(c) {
@@ -220,6 +229,7 @@
       if (e.resist) put(`${e.resist}無効`, key, 1);
     }
     for (const el of c.elements || []) put(`${el}属性`, 'elements', RULE.rareElement);
+    if (c.aura) put(`${c.aura}属性`, 'elements', RULE.rareElement);
     return [...out.values()];
   }
   // いまいるキャラの能力と属性を数える → { size, owners: Map(名前 → 持っている数) }
@@ -247,23 +257,23 @@
     const uses = {
       active: skill.active ? (T * haste / RULE.cooldown.active) * (1 + (fx('passive').again || 0)) : 0,
       special: skill.special ? T * haste / RULE.cooldown.special : 0,
-      passive: 1,
+      passive: 1, aura: 1,
     };
     // 専用武器は、手に入れた数だけ使える。手に入れるスキルが無ければスペシャルと同じ間隔
     const giver = ['special', 'active'].find((k) => fx(k).grant);
     uses.weapon = skill.weapon ? (giver ? uses[giver] * fx(giver).grant : T * haste / RULE.cooldown.special) : 0;
 
-    // パッシブは、きっかけの回数だけ出る。ほかは使った回数
-    const fires = { hit: T / interval, damage: T / RULE.hitInterval, active: uses.active, special: uses.special, skill: uses.active + uses.special }[fx('passive').when] ?? 1;
-    const count = (key) => (key === 'passive' ? fires : uses[key]);
+    // パッシブと特殊属性は、きっかけの回数だけ出る。ほかは使った回数
+    const fires = (key) => ({ hit: T / interval, damage: T / RULE.hitInterval, active: uses.active, special: uses.special, skill: uses.active + uses.special })[fx(key).when] ?? 1;
+    const count = (key) => (INNATE.includes(key) ? fires(key) : uses[key]);
 
     // 敵の攻撃を止める効果が「攻撃を受けた時」に出るなら、止めているあいだは次のきっかけが来ない
-    const stops = (key, sec) => (key === 'passive' && fx(key).when === 'damage'
+    const stops = (key, sec) => (INNATE.includes(key) && fx(key).when === 'damage'
       ? T / (RULE.hitInterval / odds(key) + sec) : count(key) * odds(key));
 
     // 効果が30秒のうちどれだけ続くか。確率やピンチのときだけの効果は、そのぶん減らす
     const odds = (key) => (fx(key).chance ?? 1) * (fx(key).pinch ? 0.5 : 1);
-    const share = (key) => (key === 'passive' && !fx(key).lasts ? odds(key) // 続けて出たら残り時間だけが延び、倍率は重ならない
+    const share = (key) => (INNATE.includes(key) && !fx(key).lasts ? odds(key) // 続けて出たら残り時間だけが延び、倍率は重ならない
       : Math.min(fx(key).pinch ? 0.5 : 1, count(key) * odds(key) * (fx(key).lasts || RULE.lasting) / T));
 
     // 攻撃力と攻撃速度の上乗せ（効いている時間でならす）
@@ -292,10 +302,11 @@
       const e = fx(key);
       if (!e.power) continue;
       const n = Math.min(count(key), T / (e.stream || 1e-9)); // 長く放つ攻撃は、合わせて30秒ぶんまで
-      const v = e.power * e.hits * atkF * n * odds(key);
-      hits += e.hits * n; dealt += v;
+      const each = landed(e, Math.min(RULE.foeRange, e.range || RULE.foeRange));
+      const v = e.power * each * atkF * n * odds(key);
+      hits += each * n; dealt += v;
       add('attack', key, title(key),
-        `威力${e.power} → ${r1(e.power * atkF)}ダメージ${e.hits > 1 ? ` × ${e.hits}ヒット${e.hitsWhy ? `（${e.hitsWhy}）` : ''}` : ''} × ${r1(n)}回`, v);
+        `威力${e.power} → ${r1(e.power * atkF)}ダメージ${e.hits > 1 ? ` × ${each}ヒット${e.fan ? `（扇形に広がる${e.hits}発のうち、${RULE.foeRange}m先の敵に当たるぶん）` : e.hitsWhy ? `（${e.hitsWhy}）` : ''}` : ''} × ${r1(n)}回`, v);
     }
 
     // ---- 耐久 ----
@@ -304,7 +315,7 @@
     let solid = tough;
     const renew = (key) => {
       const { lasts, when } = fx(key);
-      return key === 'passive' && lasts && when ? `${{ damage: '攻撃を受ける', hit: '攻撃が当たる', active: 'アクティブを使う', special: 'スペシャルを使う', skill: 'スキルを使う' }[when]}たびに${lasts}秒間` : '';
+      return INNATE.includes(key) && lasts && when ? `${{ damage: '攻撃を受ける', hit: '攻撃が当たる', active: 'アクティブを使う', special: 'スペシャルを使う', skill: 'スキルを使う' }[when]}たびに${lasts}秒間` : '';
     };
     const span = (key) => (share(key) < 1 ? `（${T}秒のうち${r1(share(key) * T)}秒ぶん）` : '');
     for (const { key } of SLOTS) {
@@ -341,21 +352,27 @@
     }
 
     // ---- 立ち回り ----
-    add('move', 'stat', '素早さ', `素早さ${st.spd} → 移動速度${r1(speed)}m/秒、攻撃の${Math.round((speed - 4) * RULE.dodge * 100)}%をかわす`,
-      Math.min(0.9, (speed - 4) * RULE.dodge) * foeTotal);
+    let dodged = 0; // ぜんぶの動きを合わせても、かわせるのは dodgeMax まで
+    const evade = (from, label, how, value) => {
+      const v = Math.min(value, RULE.dodgeMax * foeTotal - dodged);
+      dodged += v;
+      add('move', from, label, how + (v < value - 0.5 ? `。合わせて${RULE.dodgeMax * 100}%まで` : ''), v);
+    };
+    evade('stat', '素早さ', `素早さ${st.spd} → 移動速度${r1(speed)}m/秒、攻撃の${Math.round((speed - 4) * RULE.dodge * 100)}%をかわす`,
+      Math.min(RULE.dodgeMax, (speed - 4) * RULE.dodge) * foeTotal);
     for (const { key } of SLOTS) {
       const e = fx(key), n = uses[key];
-      if (e.travel) add('move', key, title(key), `${e.travel}m動く × ${r1(n)}回`, e.travel / RULE.safeMeters * n * RULE.foe);
+      if (e.travel) evade(key, title(key), `${e.back ? `${e.travel}mつめて${e.back}m離れる` : `${e.travel}m動く`} × ${r1(n)}回`, (e.travel + (e.back || 0)) / RULE.safeMeters * n * RULE.foe);
       if (e.speed > 1) {
-        add('move', key, title(key), `移動速度${r2(e.speed)}倍（30秒のうち${r1(share(key) * T)}秒）`,
-          Math.min(0.9, (e.speed - 1) * speed * RULE.dodge) * share(key) * foeTotal);
+        evade(key, title(key), `移動速度${r2(e.speed)}倍（30秒のうち${r1(share(key) * T)}秒）`,
+          Math.min(RULE.dodgeMax, (e.speed - 1) * speed * RULE.dodge) * share(key) * foeTotal);
       }
     }
     const longest = SLOTS.map(({ key }) => ({ key, range: (fx(key).power || fx(key).control) ? fx(key).range || 0 : 0 }))
       .reduce((a, b) => (b.range > a.range ? b : a), { range: 0 });
     if (longest.range > RULE.foeRange) {
       const lead = Math.min(T, (longest.range - RULE.foeRange) / RULE.foeSpeed);
-      add('move', longest.key, title(longest.key), `射程${longest.range}m。敵が近づくまで${r1(lead)}秒、先に攻撃できる`, lead * RULE.foe);
+      evade(longest.key, title(longest.key), `射程${longest.range}m。敵が近づくまで${r1(lead)}秒、先に攻撃できる`, lead * RULE.foe);
     }
 
     // ---- 妨害 ----
@@ -363,7 +380,7 @@
     for (const { key } of SLOTS) {
       const e = fx(key);
       if (!e.control) continue;
-      const times = key === 'passive' && e.when === 'hit' ? hits * odds(key) : stops(key, e.controlSec);
+      const times = INNATE.includes(key) && e.when === 'hit' ? hits * odds(key) : stops(key, e.controlSec);
       const v = Math.min(foeTotal - stopped, e.control * times * RULE.foe);
       stopped += v;
       add('control', key, title(key), `${e.controlSec}秒の${e.controlName} × ${r1(times)}回`, v);
@@ -441,5 +458,5 @@
     return sorted;
   }
 
-  return { RULE, PARTS, SLOTS, STATS, CHART, element, matchups, traits, census, splitSkill, readSkill, convert, assess, worth, rankBy };
+  return { RULE, PARTS, SLOTS, INNATE, landed, STATS, CHART, element, matchups, traits, census, splitSkill, readSkill, convert, assess, worth, rankBy };
 });

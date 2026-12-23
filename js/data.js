@@ -45,11 +45,14 @@
   const ALIAS = { 炎: '火', 雷: '電', 電気: '電' };
   const element = (v) => ALIAS[v] || v;
 
+  // 特殊属性の効果は「備考」に「特殊属性「聖夜」：…」の形で書かれている。同じ属性なら、どのキャラの行に書いてあってもよい
+  const auras = (notes) => new Map(notes.flatMap((v) => [...v.matchAll(/特殊属性\s*「([^」]+)」\s*[：:]\s*([\s\S]*?)(?=特殊属性\s*「|$)/g)].map((m) => [m[1].trim(), m[2].trim()])));
+
   function toCharacters(csv) {
     const [head, ...rows] = parseCSV(csv);
     if (!head || !head.some((h) => h.trim() === 'キャラ名')) throw new Error('「キャラ名」の列が見つかりません');
     const at = Object.fromEntries(head.map((h, i) => [h.trim(), i]));
-    const seen = new Set();
+    const seen = new Set(), effect = auras(rows.map((row) => row[at['備考']] ?? ''));
     return rows.map((row) => {
       const get = (name) => (at[name] === undefined ? '' : (row[at[name]] ?? '').trim());
       const id = number(get('キャラID')), full = get('キャラ名');
@@ -57,6 +60,7 @@
       seen.add(id);
       const [title, name] = split(full);
       const [titleKana, kana] = split(get('キャラ読み'));
+      const aura = blank(get('特殊属性')) ? '' : get('特殊属性');
       const stats = {
         hp: number(get('体力')), atk: number(get('攻撃力')), def: number(get('防御力')),
         com: number(get('コミュ力')), spd: number(get('素早さ')), int: number(get('知能')),
@@ -69,9 +73,11 @@
         world: get('世界線'), galaxy: get('銀河'), system: get('星系'), planet: get('惑星'), country: get('国'),
         stats, sum: filled ? Object.values(stats).reduce((a, b) => a + b, 0) : null,
         elements: [get('属性1'), get('属性2')].map(element).filter((v, i, a) => !blank(v) && a.indexOf(v) === i),
+        aura, // 特殊属性。相性には関係せず、効果だけを持つ
         skills: {
           active: get('アクティブスキル'), passive: get('パッシブスキル'),
           special: get('スペシャルスキル'), weapon: get('専用武器'),
+          aura: aura && `「${aura}」${effect.get(aura) || ''}`,
         },
       };
     }).filter(Boolean).sort((a, b) => a.id - b.id);

@@ -4,7 +4,7 @@
   const CFG = window.ZUKAN;
   const { RULE, PARTS, SLOTS, assess, worth, rankBy, splitSkill } = Satei;
 
-  const RANKS = ['SSS', 'SS', 'S', 'A', 'B', 'C', 'D', 'E'];
+  const RANKS = ['Z', 'SSS', 'SS', 'S', 'A', 'B', 'C', 'D', 'E'];
   const STATS = [['hp', '体力'], ['atk', '攻撃力'], ['def', '防御力'], ['com', 'コミュ力'], ['spd', '素早さ'], ['int', '知能']];
   // base = 月やチップの色、deep = 白い紙の上で使う濃い色
   const ELEMENTS = {
@@ -12,6 +12,7 @@
     電: { base: '#ffe26a', deep: '#a87a00', icon: 'den' }, 草: { base: '#8be3aa', deep: '#1f8a55', icon: 'kusa' },
     火: { base: '#ffa288', deep: '#c9432a', icon: 'hono' }, 水: { base: '#84bdff', deep: '#1f67c4', icon: 'mizu' },
     光: { base: '#fff1a6', deep: '#9c7a10', icon: 'hikari' }, 闇: { base: '#8f79e6', deep: '#5a3fbf', icon: 'yami' },
+    聖夜: { base: '#ffb3bd', deep: '#b3304a', icon: 'seiya' }, // 特殊属性
   };
   const ELEMENT_ORDER = Object.keys(ELEMENTS);
   const METRICS = [
@@ -60,7 +61,7 @@
   };
 
   // ---- データ ----
-  let list = [], crowd = null, places = {}, average = {}, statMax = 200, dataAt = null, first = true;
+  let list = [], raw = '', crowd = null, places = {}, average = {}, statMax = 200, dataAt = null, first = true;
   const bouts = new Map(); // 計算ずみの対戦予想
   const state = {
     q: '', els: new Set(), ranks: new Set(), home: '', sort: 'no', flip: false, group: 'auto',
@@ -69,12 +70,16 @@
 
   function use(csv) {
     list = Sheet.toCharacters(csv);
+    raw = JSON.stringify(list);
+    const names = list.map((c) => c.name);
     const edges = Satei.matchups(list); // 属性の相性は、いまいるキャラの顔ぶれで決まる
     crowd = Satei.census(list); // 希少性も同じ
     for (const c of list) {
+      c.twin = names.filter((n) => n === c.name).length > 1 && !!c.title; // 衣装違いなど、同じ名前のキャラがいる
+      c.call = c.twin ? c.full : c.name; // 文の中での呼び名
       c.edge = edges.get(c.id);
       c.a = assess(c, c.edge, crowd);
-      c.find = plain([c.no, c.full, c.titleKana, c.kana, c.rank, c.galaxy, c.system, c.planet, c.country, ...c.elements, ...Object.values(c.skills)].join(' '));
+      c.find = plain([c.no, c.full, c.titleKana, c.kana, c.rank, c.galaxy, c.system, c.planet, c.country, ...kinds(c), ...Object.values(c.skills)].join(' '));
     }
     places = {}; average = {};
     for (const m of METRICS) {
@@ -86,7 +91,7 @@
     bouts.clear();
   }
 
-  const inScope = (c) => (!state.els.size || c.elements.some((e) => state.els.has(e)))
+  const inScope = (c) => (!state.els.size || kinds(c).some((e) => state.els.has(e)))
     && (!state.ranks.size || state.ranks.has(c.rank)) && (!state.home || homeKey(c) === state.home);
   const hits = (c) => !state.q || c.find.includes(plain(state.q));
   const homeKey = (c) => [c.galaxy, c.system, c.planet, c.country].join('/');
@@ -110,12 +115,14 @@
   const isNew = (c) => c.date && c.date === newest() && Date.now() - new Date(c.date + 'T00:00:00+09:00') < 8 * 864e5;
 
   // ---- 部品 ----
+  const second = (c) => c.twin && h('span', { class: 'second' }, c.title); // 同じ名前のキャラを見分けるための二つ名
   const rankTag = (r) => r && h('b', { class: 'rank', 'data-r': r }, r);
   const elementIcon = (e) => {
     const { icon, base } = elementOf(e);
     return icon ? h('img', { src: `images/el/${icon}.svg`, alt: '', width: 20, height: 20 }) : h('i', { class: 'dot', style: { background: base } });
   };
-  const elementChips = (c) => c.elements.map((e) => h('span', { class: 'el', style: { '--c': elementOf(e).base } }, elementIcon(e), e));
+  const kinds = (c) => [...c.elements, c.aura].filter(Boolean); // 特殊属性もふくめた属性
+  const elementChips = (c) => kinds(c).map((e) => h('span', { class: 'el', style: { '--c': elementOf(e).base } }, elementIcon(e), e));
 
   // 軽い絵のURL。描き直すと印（mark）が変わるので、前の絵がブラウザに残っていても新しいほうが出る
   const light = (c, kind) => {
@@ -180,7 +187,7 @@
 
     const toggle = (set, v) => () => { set.has(v) ? set.delete(v) : set.add(v); redraw(); };
     const count = (fn) => list.filter(fn).length;
-    const els = order(ELEMENT_ORDER, new Set(list.flatMap((c) => c.elements)));
+    const els = order(ELEMENT_ORDER, new Set(list.flatMap(kinds)));
     const ranks = order(RANKS, new Set(list.map((c) => c.rank).filter(Boolean)));
     const homes = new Map();
     for (const c of list) {
@@ -191,7 +198,7 @@
     }
     const filters = h('div', { class: 'filters', id: 'filters' },
       h('div', { class: 'chips', role: 'group', 'aria-label': '属性' }, h('span', { class: 'lead' }, '属性'),
-        els.map((e) => h('button', { type: 'button', class: 'chip', 'data-el': e, onclick: toggle(state.els, e) }, elementIcon(e), e, h('small', {}, count((c) => c.elements.includes(e)))))),
+        els.map((e) => h('button', { type: 'button', class: 'chip', 'data-el': e, onclick: toggle(state.els, e) }, elementIcon(e), e, h('small', {}, count((c) => kinds(c).includes(e)))))),
       h('div', { class: 'chips', role: 'group', 'aria-label': 'ランク' }, h('span', { class: 'lead' }, 'ランク'),
         ranks.map((r) => h('button', { type: 'button', class: 'chip', 'data-rank': r, onclick: toggle(state.ranks, r) }, r, h('small', {}, count((c) => c.rank === r))))),
       pick('出身', state.home, [['', 'すべての国'], ...[...homes].map(([land, cs]) => ({
@@ -224,7 +231,7 @@
     return h('p', { class: 'count', role: 'status' },
       h('b', {}, fmt(n)), filtering() ? `体（全${fmt(list.length)}体）` : '体',
       filtering() ? h('button', { type: 'button', class: 'link', onclick: clear }, '条件をはずす')
-        : newest() && h('span', {}, `最新 ${ymd(newest())} `, recent().map((c) => h('a', { href: '#' + c.no }, c.name))));
+        : newest() && h('span', {}, `最新 ${ymd(newest())} `, recent().map((c) => h('a', { href: '#' + c.no }, c.call))));
   }
 
   // ---- 図鑑（雲の棚） ----
@@ -423,7 +430,7 @@
     if (!state.q && top.length) {
       const box = h('div', { class: 'stand' }, h('ol', { class: 'podium' }, top.map(({ item: c, place, value }, i) => h('li', { class: 'step s' + (i + 1), 'data-place': place, style: tint(c) },
         h('a', { class: 'who', href: '#' + c.no }, h('span', { class: 'moon' }), art(c, 'thumb', { loading: 'eager' }),
-          h('span', { class: 'cap' }, h('span', { class: 'place' }, h('b', {}, place), '位'), h('strong', { class: 'nm' }, c.name), h('span', { class: 'score' }, fmt(value))))))));
+          h('span', { class: 'cap' }, h('span', { class: 'place' }, h('b', {}, place), '位'), second(c), h('strong', { class: 'nm' }, c.name), h('span', { class: 'score' }, fmt(value))))))));
       out.append(box);
       fit.observe(box);
     }
@@ -444,7 +451,7 @@
       })),
       rows.length > shown.length && h('button', { type: 'button', class: 'btn more', onclick: () => { state.more++; draw(); } }, `つづきを見る（あと${fmt(rows.length - shown.length)}体）`)));
     const waiting = list.filter((c) => inScope(c) && hits(c) && !c.a);
-    if (!m.sheet && waiting.length) out.append(h('p', { class: 'note' }, `数値がそろっていないため、まだ査定していないキャラ：${waiting.map((c) => c.name).join('、')}`));
+    if (!m.sheet && waiting.length) out.append(h('p', { class: 'note' }, `数値がそろっていないため、まだ査定していないキャラ：${waiting.map((c) => c.call).join('、')}`));
     return [out];
   }
 
@@ -464,7 +471,7 @@
   function detail(c) {
     const row = sorted(list.filter((x) => inScope(x) && hits(x)));
     const line = row.includes(c) ? row : list, at = line.indexOf(c);
-    const side = (x, rel, mark) => x ? h('a', { href: '#' + x.no, rel, class: rel, 'aria-label': `${rel === 'prev' ? '前' : '次'}のキャラ ${x.name}` }, h('span', { 'aria-hidden': 'true' }, mark), h('span', {}, h('small', {}, 'No.' + x.no), x.name)) : h('span', { class: rel });
+    const side = (x, rel, mark) => x ? h('a', { href: '#' + x.no, rel, class: rel, 'aria-label': `${rel === 'prev' ? '前' : '次'}のキャラ ${x.call}` }, h('span', { 'aria-hidden': 'true' }, mark), h('span', {}, h('small', {}, 'No.' + x.no), second(x), x.name)) : h('span', { class: rel });
     const a = c.a, w = worth(c, c.edge, crowd), place = (key) => places[key].get(c.id);
     const plus = (n) => h('span', { class: 'plus' }, n > 0 ? '+' + fmt(n) : '0');
 
@@ -508,6 +515,7 @@
     const skills = h('section', { class: 'block' }, h('h2', {}, 'スキル', w && h('small', {}, '右端は査定への効き')),
       h('ul', { class: 'skills' }, SLOTS.map(({ key, name }) => {
         const s = splitSkill(c.skills[key]);
+        if (!s && key === 'aura') return null; // 持っているキャラのほうが少ない
         if (!s) return h('li', { class: 'none' }, h('span', { class: 'slot' }, name), h('p', {}, 'なし'));
         const fx = Satei.readSkill(c.skills[key]);
         return h('li', {}, h('span', { class: 'slot' }, name),
@@ -561,7 +569,7 @@
       items.replaceChildren(...found.map((c) => {
         const next = [...pair];
         if (c === pair[1 - i]) next.reverse(); else next[i] = c;
-        return h('li', {}, h('a', { href: bout(...next), style: tint(c), 'aria-current': c === pair[i] && 'true' }, h('span', { class: 'mini' }, art(c, 'thumb')), h('span', {}, h('small', {}, 'No.' + c.no), c.name)));
+        return h('li', {}, h('a', { href: bout(...next), style: tint(c), 'aria-current': c === pair[i] && 'true' }, h('span', { class: 'mini' }, art(c, 'thumb')), h('span', {}, h('small', {}, 'No.' + c.no), second(c), c.name)));
       }));
       if (!found.length) items.append(h('li', { class: 'note' }, 'あてはまるキャラがいません。'));
     };
@@ -614,7 +622,7 @@
     const read = (e) => {
       const p = at((e.clientX - box.getBoundingClientRect().left - m.l) / (W - m.l - m.r) * end), move = show.lines.find((l) => l.at !== undefined && Math.abs(l.at - p[0]) < end / 80);
       hair.setAttribute('transform', `translate(${x(p[0])})`); hair.classList.add('on');
-      hit.dataset.tip = `${pair.map((c, i) => `${c.name} ${Math.ceil(p[1 + i] * 100)}%`).join('　')}\n${p[0].toFixed(1)}秒${move ? ` ${sayMove(move, pair).join('')}` : ''}`;
+      hit.dataset.tip = `${pair.map((c, i) => `${c.call} ${Math.ceil(p[1 + i] * 100)}%`).join('　')}\n${p[0].toFixed(1)}秒${move ? ` ${sayMove(move, pair).join('')}` : ''}`;
     };
     hit.addEventListener('pointerdown', read);
     hit.addEventListener('pointermove', read);
@@ -639,7 +647,7 @@
     };
     box.replaceChildren(...pair.map((c, who) => {
       const top = r.keys.filter((f) => f.who === who && f.was - f.now >= 0.02).sort((a, b) => a.now - b.now).slice(0, 3), was = who ? 1 - r.rate : r.rate;
-      return h('div', { class: CORNERS[who][0] }, h('h3', {}, h('i', {}), c.name),
+      return h('div', { class: CORNERS[who][0] }, h('h3', {}, h('i', {}), c.call),
         top.length ? h('ul', {}, top.map((f) => {
           const [name, note] = what(f);
           return h('li', {}, h('span', {}, h('b', {}, name), h('small', {}, note)), h('span', { class: 'fall' }, `${percent(f.was)} → `, h('b', {}, percent(f.now))),
@@ -654,21 +662,21 @@
     if (!bouts.has(key)) { const r = Battle.predict(a, b); bouts.set(key, Object.assign(r, { show: r.replay() })); }
     const r = bouts.get(key), left = Math.min(99, Math.max(1, Math.round(r.rate * 100))), odds = [left, 100 - left];
     const lead = Math.max(...odds), win = pair[odds[0] >= odds[1] ? 0 : 1];
-    const call = lead < 55 ? 'ほぼ互角' : `${win.name}が${lead < 65 ? 'やや' : lead < 80 ? '' : lead < 95 ? 'かなり' : '圧倒的に'}有利`;
+    const call = lead < 55 ? 'ほぼ互角' : `${win.call}が${lead < 65 ? 'やや' : lead < 80 ? '' : lead < 95 ? 'かなり' : '圧倒的に'}有利`;
     const long = [...r.all].sort((x, y) => x.t - y.t)[r.all.length >> 1];
 
     const fighter = (c, i) => h('div', { class: `step ${CORNERS[i][0]}`, style: { ...tint(c), '--k': Math.max(0, odds[i] - 50) / 49 } },
       h('a', { class: 'who', href: '#' + c.no, 'aria-label': c.full + 'のページ' }, h('span', { class: 'moon' }), art(c, 'thumb', { loading: 'eager' })),
       h('div', { class: 'cap' },
         h('span', { class: 'meta' }, h('span', { class: 'no' }, 'No.' + c.no), rankTag(c.rank)),
-        h('button', { type: 'button', class: 'chosen', 'aria-haspopup': 'dialog', title: 'キャラを変える', onclick: () => choose(pair, i) }, h('span', { class: 'sr' }, `${CORNERS[i][1]}のキャラを変える。いまは`), c.name),
+        h('button', { type: 'button', class: 'chosen', 'aria-haspopup': 'dialog', title: 'キャラを変える', onclick: () => choose(pair, i) }, h('span', { class: 'sr' }, `${CORNERS[i][1]}のキャラを変える。いまは`), h('span', {}, second(c), c.name)),
         h('span', { class: 'under' }, elementChips(c))));
     const edge = (me, foe) => h('span', {}, me.elements[0] ? [elementIcon(me.elements[0]), h('span', { class: 'sr' }, me.elements[0]), h('i', { 'aria-hidden': 'true' }, '→'), foe.elements.map((e) => [elementIcon(e), h('span', { class: 'sr' }, e)])] : '属性なし', h('b', {}, `${Math.round(Battle.element(me.elements, foe.elements) * 100) / 100}倍`));
 
     const chart = Object.assign(h('div', { class: 'chart' }), { show: r.show, pair });
     const moves = r.show.lines.filter((l) => !l.shots || l.hits + l.miss > 0).map((l) => [l, ...sayMove(l, pair)]);
-    const log = h('ol', { class: 'moves' }, moves.map(([l, name, text]) => h('li', { class: CORNERS[l.who][0] }, h('time', {}, l.t.toFixed(1) + '秒'), h('div', {}, h('span', { class: 'sr' }, pair[l.who].name), h('b', {}, name), text && h('span', {}, text)))),
-      h('li', { class: 'over' }, r.show.over ? `${D.time}秒で決着がつかず、残りHPの多い${pair[r.show.win].name}の勝ち` : `${r.show.t.toFixed(1)}秒、${pair[1 - r.show.win].name}が倒れて${pair[r.show.win].name}の勝ち`));
+    const log = h('ol', { class: 'moves' }, moves.map(([l, name, text]) => h('li', { class: CORNERS[l.who][0] }, h('time', {}, l.t.toFixed(1) + '秒'), h('div', {}, h('span', { class: 'sr' }, pair[l.who].call), h('b', {}, name), text && h('span', {}, text)))),
+      h('li', { class: 'over' }, r.show.over ? `${D.time}秒で決着がつかず、残りHPの多い${pair[r.show.win].call}の勝ち` : `${r.show.t.toFixed(1)}秒、${pair[1 - r.show.win].call}が倒れて${pair[r.show.win].call}の勝ち`));
 
     const both = (name, get, max) => { const v = pair.map(get); return h('li', {}, h('b', { class: v[0] > v[1] && 'win' }, fmt(v[0])), h('span', { class: 'track' }, h('i', { class: 'red', style: { width: v[0] / max * 100 + '%' } })), h('span', {}, name), h('span', { class: 'track' }, h('i', { class: 'blue', style: { width: v[1] / max * 100 + '%' } })), h('b', { class: v[1] > v[0] && 'win' }, fmt(v[1]))); };
     const top = Math.max(...pair.flatMap((c) => Object.values(c.a.parts)));
@@ -682,11 +690,11 @@
       h('div', { class: 'panel' },
         h('section', { class: 'odds', 'aria-label': '予想' },
           h('strong', {}, odds[0], h('small', {}, '%')), h('h2', {}, call, h('small', {}, long.over ? `${D.time}秒でも決着がつきにくい` : `決着まで${Math.max(1, Math.round(long.t))}秒くらい`)), h('strong', {}, odds[1], h('small', {}, '%')),
-          h('div', { class: 'split', role: 'img', 'aria-label': `勝率は${a.name}が${odds[0]}%、${b.name}が${odds[1]}%` }, h('i', { class: 'red', style: { 'flex-grow': odds[0] } }), h('i', { class: 'blue', style: { 'flex-grow': odds[1] } })),
+          h('div', { class: 'split', role: 'img', 'aria-label': `勝率は${a.call}が${odds[0]}%、${b.call}が${odds[1]}%` }, h('i', { class: 'red', style: { 'flex-grow': odds[0] } }), h('i', { class: 'blue', style: { 'flex-grow': odds[1] } })),
           h('p', { class: 'edges' }, edge(a, b), h('span', {}, '属性の相性'), edge(b, a))),
         h('section', { class: 'block' }, h('h2', {}, '決め手', h('small', {}, 'もしそれが無かったら、勝率はどうなるか')), keys),
         h('section', { class: 'block' }, h('h2', {}, '戦いのようす', h('small', {}, 'いちばんありそうな1戦のHP')),
-          h('ul', { class: 'legend' }, pair.map((c, i) => h('li', {}, h('i', { class: CORNERS[i][0] }), h('b', {}, c.name))), h('li', {}, h('i', { class: 'spot' }), h('span', {}, 'スキルが当たったところ'))), chart,
+          h('ul', { class: 'legend' }, pair.map((c, i) => h('li', {}, h('i', { class: CORNERS[i][0] }), h('b', {}, c.call))), h('li', {}, h('i', { class: 'spot' }), h('span', {}, 'スキルが当たったところ'))), chart,
           h('details', { open: moves.length <= 12 }, h('summary', {}, `スキルの流れ（${moves.length}回）`), log)),
         h('section', { class: 'block' }, h('h2', {}, '数値くらべ'), h('div', { class: 'facing' },
           h('ul', {}, STATS.map(([k, name]) => both(name, (c) => c.stats[k], statMax))),
@@ -695,6 +703,8 @@
           h('dl', { class: 'rules' }, [
             ['ダメージ', `査定と同じ計算に、決闘の${D.damage}倍と属性の相性をかける。1発ごとに±${D.spread * 100}%、腕前や調子の差として1戦ごとに±${D.luck * 100}%変わる`],
             ['属性の相性', `攻撃に乗るのは1つ目の属性だけ。得意な相手には${RULE.strong}倍（${chartText()}）、同じ属性には${RULE.same}倍`],
+            ['扇形の弾幕', '近いほどたくさん当たる。半分くらい当たる近さになってから使う'],
+            ['復活', '「戦闘開始時」の復活予約は1戦に1回'],
             ['スキル', `はじめからぜんぶ使える。使い直せるまで、アクティブは${RULE.cooldown.active}秒、スペシャルは${RULE.cooldown.special}秒（知能が高いほど早い）`],
             ['当たりやすさ', `通常攻撃はかならず当たる。スキルは${D.miss * 100}%はずれ、相手のほうが毎秒1m速いごとに、さらに${RULE.dodge * 100}%はずれる`],
             ['間合い', `${D.start}m離れて始める。射程の短いほうは、相手の攻撃を受けながら近づく`],
@@ -735,10 +745,12 @@
         ['威力', `書かれた数字 × 当たる回数 × 使える回数。「弾幕」は1回で${RULE.barrage}発、「◯秒間放つ」は${RULE.tick}秒ごとに当たる計算`],
         ['使える回数', `アクティブは${cd.active}秒、スペシャルは${cd.special}秒に1回（シートに再使用時間がないため、ゲームの標準の長さ）。専用武器は手に入れた数だけ`],
         ['パッシブの回数', `「攻撃ヒット時」は通常攻撃の回数、「攻撃を受けた時」は${RULE.hitInterval}秒に1回、「スキル発動時」はそのスキルを使った回数だけ出る。効果時間のあいだにまた出たら、時間だけが延びて倍率は重ならない`],
+        ['扇形の弾幕', `「扇形-横幅◯m」に広がる弾は、${RULE.foeRange}m先の敵に当たる数だけ。1体の幅は${RULE.body}mとする`],
+        ['特殊属性', '「備考」に書かれた効果を読む。相性の倍率には関係しない。「戦闘開始時」の効果は1戦に1回'],
         ['チャージ・硬直', 'そのあいだは通常攻撃ができない'],
         ['回復', `「攻撃が当たるたび」などの条件も数える。${RULE.time}秒で受ける${total}ダメージより多くは数えない`],
         ['スタン・暗闇', `敵が攻撃できない秒数 × ${RULE.foe}ダメージ`],
-        ['移動', `${RULE.safeMeters}m動くごとに、1秒ぶんの攻撃をかわせる`],
+        ['移動', `${RULE.safeMeters}m動くごとに、1秒ぶんの攻撃をかわせる。ほかの動きと合わせて${RULE.dodgeMax * 100}%まで`],
         ['射程', `敵の射程${RULE.foeRange}mより長いぶん、近づかれるまで先に攻撃できる（敵は毎秒${RULE.foeSpeed}m近づく）`],
         ['効果の長さ', `秒数が書かれていないフィールドやバフは${RULE.lasting}秒とする`],
       ]),
@@ -807,7 +819,7 @@
       if (pair) history.replaceState(history.state, '', bout(...pair)); // だれとだれの予想か、URLで分かるようにする
       main.replaceChildren(battle(pair));
       main.querySelectorAll('.arena, .chart').forEach((el) => { fit.observe(el); });
-      document.title = `${pair ? `${pair[0].name} 対 ${pair[1].name}の予想` : '対戦予想'} | 天鳥界キャラクター図鑑`;
+      document.title = `${pair ? `${pair[0].call} 対 ${pair[1].call}の予想` : '対戦予想'} | 天鳥界キャラクター図鑑`;
     } else if (page === 'about') {
       main.replaceChildren(about());
       document.title = '査定のしくみ | 天鳥界キャラクター図鑑';
@@ -914,7 +926,7 @@
   async function sync() {
     const csv = await fetchSheet(), note = $('#sync');
     if (!csv) { note.textContent = `スプレッドシートを読めなかったので、${hm(dataAt)} の控えを表示しています。`; return; }
-    const same = JSON.stringify(Sheet.toCharacters(csv)) === JSON.stringify(list.map(({ a, edge, find, ...c }) => c));
+    const same = JSON.stringify(Sheet.toCharacters(csv)) === raw;
     dataAt = new Date().toISOString();
     store.set('sheet', { at: dataAt, csv });
     note.textContent = `スプレッドシートと同期ずみ（${clock(dataAt)}）`;
@@ -926,7 +938,7 @@
     if (body && document.activeElement?.type === 'search') draw(); else route(); // 文字を打っているあいだは、入力らんを作り直さない
     scrollTo(0, y);
     if (!fresh) return; // 増えたお知らせは、前にも来た人にだけ出す
-    toast(added.length ? `${added.map((c) => c.name).slice(0, 3).join('、')}${added.length > 3 ? `ほか${added.length - 3}体` : ''}が増えました` : 'シートの変更を反映しました');
+    toast(added.length ? `${added.map((c) => c.call).slice(0, 3).join('、')}${added.length > 3 ? `ほか${added.length - 3}体` : ''}が増えました` : 'シートの変更を反映しました');
   }
 
   // ---- はじめる ----
