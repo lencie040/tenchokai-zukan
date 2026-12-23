@@ -69,8 +69,10 @@
 
   function use(csv) {
     list = Sheet.toCharacters(csv);
+    const edges = Satei.matchups(list); // 属性の相性は、いまいるキャラの顔ぶれで決まる
     for (const c of list) {
-      c.a = assess(c);
+      c.edge = edges.get(c.id);
+      c.a = assess(c, c.edge);
       c.find = plain([c.no, c.full, c.titleKana, c.kana, c.rank, c.galaxy, c.system, c.planet, c.country, ...c.elements, ...Object.values(c.skills)].join(' '));
     }
     places = {}; average = {};
@@ -464,7 +466,7 @@
     const row = sorted(list.filter((x) => inScope(x) && hits(x)));
     const line = row.includes(c) ? row : list, at = line.indexOf(c);
     const side = (x, rel, mark) => x ? h('a', { href: '#' + x.no, rel, class: rel, 'aria-label': `${rel === 'prev' ? '前' : '次'}のキャラ ${x.name}` }, h('span', { 'aria-hidden': 'true' }, mark), h('span', {}, h('small', {}, 'No.' + x.no), x.name)) : h('span', { class: rel });
-    const a = c.a, w = worth(c), place = (key) => places[key].get(c.id);
+    const a = c.a, w = worth(c, c.edge), place = (key) => places[key].get(c.id);
     const plus = (n) => h('span', { class: 'plus' }, n > 0 ? '+' + fmt(n) : '0');
 
     const thumb = art(c, 'thumb', { loading: 'eager' });
@@ -518,7 +520,7 @@
       PARTS.map((p) => {
         const ls = a.lines.filter((l) => l.part === p.key);
         return h('div', { class: 'part' }, h('h3', {}, h('i', { class: 'p-' + p.key }), p.name, h('small', {}, p.note), h('b', {}, fmt(a.parts[p.key]))),
-          ls.length ? h('ul', {}, ls.map((l) => h('li', {}, h('span', {}, l.label), h('small', {}, l.how), h('b', {}, fmt(l.value))))) : h('p', {}, 'この効果を持つスキルはありません'));
+          ls.length ? h('ul', {}, ls.map((l) => h('li', {}, h('span', {}, l.label), h('small', {}, l.how), h('b', {}, l.from === 'element' ? (l.value > 0 ? '+' : '−') + fmt(Math.abs(l.value)) : fmt(l.value))))) : h('p', {}, 'この効果を持つスキルはありません'));
       }),
       h('p', { class: 'grand' }, '査定値', h('b', {}, fmt(a.total))),
       h('p', { class: 'note' }, `かわした1秒・止めた1秒は${RULE.foe}ダメージと数えます。`, a.haste > 1.005 && `知能${c.stats.int}なので、スキルは${Math.round(a.haste * 100) / 100}倍の速さで使えます。`, 'くわしい決まりは', h('a', { href: '#satei' }, '査定のしくみ'), 'へ。'));
@@ -528,6 +530,8 @@
         h('nav', { class: 'pager', 'aria-label': '前後のキャラ' }, side(line[at - 1], 'prev', '←'), side(line[at + 1], 'next', '→'))),
       h('div', { class: 'panel sheet' }, intro, seal || h('p', { class: 'note' }, 'ステータスの数値がそろうと、査定が表示されます。'), stats, skills, sheet));
   }
+
+  const chartText = () => Object.entries(Satei.CHART).map(([from, to]) => `${from}→${to.join('・')}`).join('、');
 
   // ---- 対戦予想 ----
   const CORNERS = [['red', '赤コーナー'], ['blue', '青コーナー']];
@@ -672,7 +676,6 @@
     const keys = h('div', { class: 'keys' }, h('p', { class: 'note' }, '計算しています…'));
     setTimeout(() => explain(keys, pair, r));
 
-    const strong = Object.entries(Battle.CHART).map(([from, to]) => `${from}→${to.join('・')}`).join('、');
     return h('div', { class: 'battle' },
       h('header', { class: 'head' }, h('h1', {}, '対戦予想'), h('p', {}, `2体が1対1で決闘したら、どちらが勝つか。${fmt(D.fights)}回戦わせて勝率を出します。`),
         h('button', { type: 'button', class: 'btn', onclick: () => visit(bout(...lottery(pair))) }, 'おまかせで選ぶ')),
@@ -692,7 +695,7 @@
         h('section', { class: 'block' }, h('h2', {}, '予想の決まり'),
           h('dl', { class: 'rules' }, [
             ['ダメージ', `査定と同じ計算に、決闘の${D.damage}倍と属性の相性をかける。1発ごとに±${D.spread * 100}%、腕前や調子の差として1戦ごとに±${D.luck * 100}%変わる`],
-            ['属性の相性', `攻撃に乗るのは1つ目の属性だけ。得意な相手には${D.strong}倍（${strong}）、同じ属性には${D.same}倍`],
+            ['属性の相性', `攻撃に乗るのは1つ目の属性だけ。得意な相手には${RULE.strong}倍（${chartText()}）、同じ属性には${RULE.same}倍`],
             ['スキル', `はじめからぜんぶ使える。使い直せるまで、アクティブは${RULE.cooldown.active}秒、スペシャルは${RULE.cooldown.special}秒（知能が高いほど早い）`],
             ['当たりやすさ', `通常攻撃はかならず当たる。スキルは${D.miss * 100}%はずれ、相手のほうが毎秒1m速いごとに、さらに${RULE.dodge * 100}%はずれる`],
             ['間合い', `${D.start}m離れて始める。射程の短いほうは、相手の攻撃を受けながら近づく`],
@@ -708,7 +711,7 @@
     return h('article', { class: 'panel doc' },
       h('h1', {}, '査定のしくみ'),
       h('p', { class: 'big-lead' }, `毎秒${RULE.foe}ダメージを与えてくる「標準の敵」と、1対1で${RULE.time}秒戦ったらどうなるか。`),
-      h('p', {}, '与えるダメージ、耐えられるダメージ、かわせるダメージ、止められるダメージを計算し、ぜんぶ同じ「ダメージの量」として足したものが査定値です。シートに書かれたステータスと、スキルの文章にある数字だけで決まるので、新しいキャラも同じ決まりで自動的に査定されます。'),
+      h('p', {}, '与えるダメージ、耐えられるダメージ、かわせるダメージ、止められるダメージを計算し、ぜんぶ同じ「ダメージの量」として足したものが査定値です。最後に、いまいるほかのキャラとの属性の相性をかけます。シートに書かれたことだけで決まるので、新しいキャラも同じ決まりで自動的に査定されます。'),
       h('h2', {}, '5つの項目'),
       h('dl', { class: 'rules parts-list' }, PARTS.map((p) => [h('dt', {}, h('i', { class: 'p-' + p.key }), p.name), h('dd', {}, {
         attack: '通常攻撃とスキルで、敵に与えるダメージ。攻撃力・素早さ・スキルの威力で決まります。',
@@ -731,7 +734,7 @@
       rows([
         ['威力', `書かれた数字 × 当たる回数 × 使える回数。「弾幕」は1回で${RULE.barrage}発、「◯秒間放つ」は${RULE.tick}秒ごとに当たる計算`],
         ['使える回数', `アクティブは${cd.active}秒、スペシャルは${cd.special}秒に1回（シートに再使用時間がないため、ゲームの標準の長さ）。専用武器は手に入れた数だけ`],
-        ['パッシブの回数', `「攻撃ヒット時」は通常攻撃の回数、「攻撃を受けた時」は${RULE.hitInterval}秒に1回、「スキル発動時」はアクティブの回数だけ出る。効果時間のあいだにまた出たら、時間だけが延びて倍率は重ならない`],
+        ['パッシブの回数', `「攻撃ヒット時」は通常攻撃の回数、「攻撃を受けた時」は${RULE.hitInterval}秒に1回、「スキル発動時」はそのスキルを使った回数だけ出る。効果時間のあいだにまた出たら、時間だけが延びて倍率は重ならない`],
         ['チャージ・硬直', 'そのあいだは通常攻撃ができない'],
         ['回復', `「攻撃が当たるたび」などの条件も数える。${RULE.time}秒で受ける${total}ダメージより多くは数えない`],
         ['スタン・暗闇', `敵が攻撃できない秒数 × ${RULE.foe}ダメージ`],
@@ -739,8 +742,15 @@
         ['射程', `敵の射程${RULE.foeRange}mより長いぶん、近づかれるまで先に攻撃できる（敵は毎秒${RULE.foeSpeed}m近づく）`],
         ['効果の長さ', `秒数が書かれていないフィールドやバフは${RULE.lasting}秒とする`],
       ]),
+      h('h2', {}, '属性の相性'),
+      h('p', {}, 'ほかのキャラ全員と1回ずつ当たるとして、与えるダメージと受けるダメージが平均で何倍になるかを出し、火力と耐久にかけます。いまの属性の偏りがそのまま出るので、有利な相手が多い属性ほど高くなります。'),
+      rows([
+        ['倍率', `攻撃に乗るのは1つ目の属性だけ。得意な相手には${RULE.strong}倍（${chartText()}）、同じ属性には${RULE.same}倍（ゲームと同じ）`],
+        ['力の差', `差が大きい相手とは、相性が良くても悪くても勝敗が変わらないので、数えない。弱いほうの査定値（相性ぬき）が強いほうの${Math.round(RULE.close * 100)}%以上ならぜんぶ数え、そこから少しずつ減らして、${Math.round(RULE.apart * 100)}%以下なら0にする`],
+        ['顔ぶれ', 'キャラが増えると顔ぶれが変わるので、前からいるキャラの査定値も少し動く'],
+      ]),
       h('h2', {}, '入れていないもの'),
-      h('ul', {}, h('li', {}, 'コストとランク'), h('li', {}, '属性の相性（相手しだいで変わるため。', h('a', { href: '#battle' }, '対戦予想'), 'では計算します）'), h('li', {}, '属性ごとの効果（ゲームで「飛」につく移動速度+8%など。シートに数字が書かれていないため）'), h('li', {}, '一度に何体も当てられる強さ（1対1で計算するため）'), h('li', {}, 'レベルと覚醒')),
+      h('ul', {}, h('li', {}, 'コストとランク'), h('li', {}, '属性ごとの効果（ゲームで「飛」につく移動速度+8%など。シートに数字が書かれていないため）'), h('li', {}, '一度に何体も当てられる強さ（1対1で計算するため）'), h('li', {}, 'レベルと覚醒')),
       h('p', { class: 'note' }, '決まりの数字を少し変えるだけで、差が小さいキャラどうしの順位は入れかわります。数十点の差は「ほぼ同じ強さ」と見てください。'),
       h('p', {}, h('a', { class: 'btn', href: '#ranking' }, 'ランキングを見る')));
   }

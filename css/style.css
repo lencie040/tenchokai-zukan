@@ -266,6 +266,7 @@ summary { width: fit-content; margin-top: 12px; padding: 5px 16px; border-radius
 
 /* 査定のしくみ */
 .doc { max-width: 820px; margin: 32px auto 64px; padding: 36px 44px 44px; } .doc h1 { font-size: 32px; font-weight: 900; line-height: 1.35; } .doc h2 { margin: 34px 0 8px; font-size: 20px; font-weight: 900; } .doc p { margin-top: 10px; } .big-lead { font-size: 20px; font-weight: 800; line-height: 1.6; }
+.doc p + .rules { margin-top: 10px; }
 .rules { display: grid; grid-template-columns: 8.5em 1fr; border-top: 1px solid var(--line); } .rules dt, .rules dd { padding: 9px 0; border-bottom: 1px solid var(--line); } .rules dt { font-weight: 900; } .parts-list dt { display: flex; align-items: center; gap: 8px; }
 .doc ul { padding-left: 1.3em; list-style: disc; } .doc .btn { margin-top: 14px; }
 

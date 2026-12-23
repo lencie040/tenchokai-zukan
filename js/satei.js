@@ -2,6 +2,7 @@
  *
  * 「標準の敵と1対1で30秒戦ったら」を計算し、結果をぜんぶダメージの量に直して足します。
  * ステータスの換算式は天鳥界オンライン（tenchokai/js/game.js の calcStats）と同じです。
+ * 最後に、いまいるほかのキャラとの属性の相性を、火力と耐久にかけます。
  * コストとランクは使いません。数字を調整したいときは RULE だけを書き換えてください。
  */
 (function (root, make) {
@@ -25,6 +26,13 @@
     lasting: 9,       // 効果時間が書かれていないフィールドやバフの長さ（秒）
     dodge: 0.1,       // 移動速度が1m/秒速いごとに、攻撃をかわせる割合
     safeMeters: 10,   // この距離（m）を一気に動くと、1秒ぶんの攻撃をかわせる
+    // 属性の相性。倍率はゲームと同じ
+    strong: 1.5,      // 得意な属性へのダメージ
+    same: 0.85,       // 同じ属性へのダメージ
+    // 強さが離れた相手とは、相性が良くても悪くても勝敗が変わらないので、数えない。
+    // 弱いほうの査定値（相性ぬき）が強いほうの何割あるかで決める。対戦予想で勝率の動きを測って合わせた数字
+    close: 0.85,      // ここまでなら、相性をぜんぶ数える
+    apart: 0.55,      // ここまで離れたら、まったく数えない。あいだは少しずつ減らす
   };
 
   const PARTS = [
@@ -42,6 +50,11 @@
     [/混乱/, '混乱', 0.5], [/恐怖|魅了/, '恐怖・魅了', 0.7], [/沈黙/, '沈黙', 0.4],
     [/拘束|束縛|足止め/, '拘束', 0.4], [/スロー|スロウ|鈍足|減速/, '鈍足', 0.25],
   ];
+
+  // 攻める側の属性 → 得意な相手の属性。ゲームの ELEMENT_CHART と同じ
+  const CHART = { 氷: ['草', '飛'], 電: ['飛', '水'], 草: ['電', '水'], 飛: ['草'], 火: ['氷', '草'], 水: ['火'], 光: ['闇'], 闇: ['光'] };
+  // 属性によるダメージの倍率。攻撃に乗るのは1つ目の属性だけ（ゲームと同じ）
+  const element = (from = [], to = []) => to.reduce((m, d) => m * (from[0] === d ? RULE.same : CHART[from[0]]?.includes(d) ? RULE.strong : 1), 1);
 
   const N = '(\\d+(?:\\.\\d+)?)';
   const find = (s, re) => { const m = s.match(new RegExp(re)); return m ? Number(m[1]) : null; };
@@ -185,7 +198,8 @@
   });
 
   // c.stats = {hp, atk, def, com, spd, int}、c.skills = {active, passive, special, weapon}（文章のまま）
-  function assess(c) {
+  // edge = matchups() で出した相性。渡さなければ、相性ぬきで査定する
+  function assess(c, edge) {
     const st = c.stats || {};
     if (STATS.some((k) => !Number.isFinite(st[k]))) return null; // 数値がそろうまでは査定しない
 
@@ -230,7 +244,7 @@
     }
 
     const lines = [];
-    const add = (part, from, label, how, value) => { if (value > 0.5) lines.push({ part, from, label, how, value }); };
+    const add = (part, from, label, how, value, timed) => { if (value > 0.5) lines.push({ part, from, label, how, value, ...(timed && { timed }) }); }; // timed = 時間で防ぐもの。受けるダメージの倍率に左右されない
 
     // ---- 火力 ----
     const rests = [['硬直', 'selfLock'], ['チャージ', 'charge']] // 通常攻撃ができない時間
@@ -288,10 +302,10 @@
       }
       if (e.drain) add('guard', key, title(key), `与えたダメージの${e.drain}%を回復`, Math.min(foeTotal, dealt * e.drain / 100 * solid));
       if (e.revive) add('guard', key, title(key), `HP${Math.round(e.revive * 100)}%（${Math.round(maxHp * e.revive)}）で1回復活 × ${firm}`, maxHp * e.revive * solid);
-      if (e.immune) add('guard', key, title(key), `${e.immune}秒ダメージを受けない × ${r1(stops(key, e.immune))}回`, Math.min(T, e.immune * stops(key, e.immune)) * RULE.foe);
+      if (e.immune) add('guard', key, title(key), `${e.immune}秒ダメージを受けない × ${r1(stops(key, e.immune))}回`, Math.min(T, e.immune * stops(key, e.immune)) * RULE.foe, true);
       if (e.body > 1) add('guard', key, title(key), `最大HP${r2(e.body)}倍${span(key)}`, maxHp * (e.body - 1) * solid * share(key));
       if (e.shield) add('guard', key, title(key), `${e.shield}ぶんのシールド × ${r1(n * odds(key))}回 × ${firm}`, Math.min(foeTotal, e.shield * n * odds(key) * solid));
-      if (e.resist) add('guard', key, title(key), `${e.resist}を受けない（標準の敵の${RULE.foeStun}秒スタンを防ぐ）`, RULE.foeStun * RULE.foe);
+      if (e.resist) add('guard', key, title(key), `${e.resist}を受けない（標準の敵の${RULE.foeStun}秒スタンを防ぐ）`, RULE.foeStun * RULE.foe, true);
     }
 
     // ---- 立ち回り ----
@@ -326,6 +340,18 @@
     // ---- 連携 ----
     add('team', 'stat', 'コミュ力', `コミュ力${st.com} → 仲間1人の力を${Math.round(st.com / (st.com + 200) * 100)}%引き出す`, st.com / (st.com + 200) * foeTotal);
 
+    // ---- 属性の相性 ----
+    if (edge) {
+      const sum = (part) => lines.filter((l) => l.part === part && !l.timed).reduce((t, l) => t + l.value, 0);
+      const tell = (list, good, bad) => {
+        const up = list.filter((m) => m.rate > 1).length, down = list.filter((m) => m.rate < 1).length, far = list.filter((m) => m.rate !== 1 && m.weight < 1).length;
+        return `ほかの${list.length}体のうち、${[up && good + up + '体', down && bad + down + '体'].filter(Boolean).join('、')}${far ? `（力の差が大きい${far}体は割り引く）` : ''}`;
+      };
+      const put = (part, how, value) => { if (Math.abs(value) > 0.5) lines.push({ part, from: 'element', label: '属性の相性', how, value }); };
+      put('attack', `${tell(edge.give, `${c.elements[0]}が得意な相手`, '同じ属性で効きにくい相手')} → 与えるダメージは平均${r2(edge.attack)}倍`, sum('attack') * (edge.attack - 1));
+      put('guard', `${tell(edge.take, '弱点を突いてくる相手', '攻撃が効きにくい相手')} → 受けるダメージは平均${r2(edge.guard)}倍`, sum('guard') * (1 / edge.guard - 1));
+    }
+
     for (const l of lines) l.value = Math.round(l.value);
     const parts = Object.fromEntries(PARTS.map(({ key }) => [key, lines.filter((l) => l.part === key).reduce((t, l) => t + l.value, 0)]));
     return {
@@ -335,11 +361,30 @@
     };
   }
 
+  // いまいるキャラどうしの相性。キャラごとに、ほかの全員との倍率を平均する → Map(id → edge)
+  function matchups(list) {
+    const able = list.map((c) => ({ c, base: assess(c)?.total })).filter((x) => x.base), out = new Map();
+    if (able.length < 2) return out;
+    for (const me of able) {
+      const give = [], take = [];
+      for (const foe of able) {
+        if (foe === me) continue;
+        const near = Math.min(me.base, foe.base) / Math.max(me.base, foe.base);
+        const weight = Math.max(0, Math.min(1, (near - RULE.apart) / (RULE.close - RULE.apart)));
+        give.push({ id: foe.c.id, rate: element(me.c.elements, foe.c.elements), weight });
+        take.push({ id: foe.c.id, rate: element(foe.c.elements, me.c.elements), weight });
+      }
+      const mean = (l) => l.reduce((t, m) => t + 1 + (m.rate - 1) * m.weight, 0) / l.length;
+      out.set(me.c.id, { give, take, attack: mean(give), guard: mean(take) });
+    }
+    return out;
+  }
+
   // それぞれの数値が査定値を何点押し上げているか（その数値が無かったときとの差）
-  function worth(c) {
-    const base = assess(c);
+  function worth(c, edge) {
+    const base = assess(c, edge);
     if (!base) return null;
-    const without = (patch) => base.total - assess({ ...c, ...patch }).total;
+    const without = (patch) => base.total - assess({ ...c, ...patch }, edge).total;
     const out = { stats: {}, skills: {} };
     for (const k of STATS) out.stats[k] = without({ stats: { ...c.stats, [k]: 0 } });
     for (const { key } of SLOTS) if (splitSkill(c.skills?.[key])) out.skills[key] = without({ skills: { ...c.skills, [key]: '' } });
@@ -354,5 +399,5 @@
     return sorted;
   }
 
-  return { RULE, PARTS, SLOTS, STATS, splitSkill, readSkill, convert, assess, worth, rankBy };
+  return { RULE, PARTS, SLOTS, STATS, CHART, element, matchups, splitSkill, readSkill, convert, assess, worth, rankBy };
 });

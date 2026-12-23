@@ -97,6 +97,49 @@ test('数値のない文章は「読み取れない」として知らせる', ()
   assert.equal(Satei.readSkill('-'), null);
 });
 
+test('属性の相性が、火力と耐久にかかる', () => {
+  const team = (...els) => els.map((elements, i) => ({ ...chara({}, {}), id: i + 1, name: `テスト${i + 1}`, elements }));
+  const all = team(['火'], ['草'], ['氷'], ['光']), edges = Satei.matchups(all), [fire, grass] = all;
+  const base = Satei.assess(fire), a = Satei.assess(fire, edges.get(1)), g = Satei.assess(grass, edges.get(2));
+  near(a.parts.attack, base.parts.attack * (1.5 + 1.5 + 1) / 3, '火は3体中2体が得意');
+  near(a.parts.guard, base.parts.guard, '火の弱点を突く相手はいない');
+  near(g.parts.guard, base.parts.guard / ((1.5 + 1.5 + 1) / 3), '草は火と氷に弱い');
+  for (const k of ['move', 'control', 'team']) assert.equal(a.parts[k], base.parts[k]);
+  assert.equal(Satei.matchups(all.slice(0, 1)).size, 0); // 1体だけなら相性は無い
+  assert.deepEqual(Satei.matchups([...all, { id: 9, stats: { hp: null }, skills: {}, elements: ['水'] }]).get(1), edges.get(1)); // 数値のないキャラは数えない
+});
+
+test('時間で防ぐもの（無敵など）は、相性の倍率に左右されない', () => {
+  const c = { ...chara({}, { active: '「浮」2秒間ダメージを受けない' }), id: 1, elements: ['草'] };
+  const a = Satei.assess(c, { give: [], take: [], attack: 1, guard: 2 }), hp = line(c, 'guard', 'stat');
+  near(a.parts.guard, Satei.assess(c).parts.guard - hp / 2);
+});
+
+test('力の差が大きい相手との相性は数えない', () => {
+  const { close, apart } = Satei.RULE, me = { ...chara({}, {}), id: 1, elements: ['火'] };
+  const total = Satei.assess(me).total;
+  const weight = (k) => { // 査定値が k 倍の相手をつくって、数える割合を見る
+    let lo = 0, hi = 20;
+    const foe = (m) => ({ ...chara({ hp: 50 * m, atk: 50 * m, def: 50 * m, com: 50, spd: 50 }, {}), id: 2, elements: ['草'] });
+    for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (Satei.assess(foe(m)).total < total * k) lo = m; else hi = m; }
+    return Satei.matchups([me, foe(hi)]).get(1).give[0].weight;
+  };
+  assert.equal(weight(1 / (close + 0.03)), 1);
+  assert.equal(weight(1 / (apart - 0.03)), 0);
+  assert.ok(Math.abs(weight(2 / (close + apart)) - 0.5) < 0.01);
+});
+
+test('属性を入れても、内訳の合計が合い、ステータスとスキルの効きは逆にならない', () => {
+  const edges = Satei.matchups(list);
+  assert.equal(edges.size, list.length);
+  for (const c of list) {
+    const edge = edges.get(c.id), a = Satei.assess(c, edge), w = Satei.worth(c, edge);
+    assert.equal(a.lines.reduce((t, l) => t + l.value, 0), a.total);
+    assert.ok(Object.values(a.parts).every((v) => v >= 0));
+    assert.ok([...Object.values(w.stats), ...Object.values(w.skills)].every((v) => v >= 0), c.name);
+  }
+});
+
 test('内訳の合計が査定値と一致し、コストとランクは結果に影響しない', () => {
   for (const c of list) {
     const a = Satei.assess(c);

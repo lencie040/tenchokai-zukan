@@ -1,7 +1,7 @@
 /* 天鳥界キャラクター図鑑 — 対戦予想
  *
  * 2体を1対1で何度も戦わせて、勝率を出します。
- * ステータスの換算とスキルの読みかたは査定（satei.js）と同じです。
+ * ステータスの換算とスキルの読みかた、属性の相性は査定（satei.js）と同じものを使います。
  * 属性の相性と「決闘のダメージは2倍」は、天鳥界オンラインの決まりに合わせています。
  * 数字を調整したいときは DUEL だけを書き換えてください。
  */
@@ -12,7 +12,7 @@
   else root.Battle = api;
 })(typeof self !== 'undefined' ? self : this, function (Satei) {
   'use strict';
-  const { RULE, SLOTS, STATS, splitSkill, readSkill, convert } = Satei;
+  const { RULE, SLOTS, STATS, CHART, element, splitSkill, readSkill, convert } = Satei;
 
   const DUEL = {
     fights: 1000,  // 何回戦わせて勝率を出すか
@@ -26,17 +26,10 @@
     // ここから下はゲームの決闘と同じ
     damage: 2,     // 決闘ではダメージが2倍
     spread: 0.1,   // 1発ごとのダメージのばらつき
-    strong: 1.5,   // 得意な属性へのダメージ
-    same: 0.85,    // 同じ属性へのダメージ
     step: 0.1,     // 計算の細かさ（秒）
   };
-  // 攻める側の属性 → 得意な相手の属性。ゲームの ELEMENT_CHART と同じ
-  const CHART = { 氷: ['草', '飛'], 電: ['飛', '水'], 草: ['電', '水'], 飛: ['草'], 火: ['氷', '草'], 水: ['火'], 光: ['闇'], 闇: ['光'] };
   const PIN = /スタン|凍結|石化|睡眠|麻痺|拘束/; // 歩けなくなり、攻撃もかわせなくなる効果
   const BOOSTS = ['attack', 'rapid', 'speed', 'armor', 'cut'];
-
-  // 属性によるダメージの倍率。攻撃に乗るのは1つ目の属性だけ（ゲームと同じ）
-  const element = (from = [], to = []) => to.reduce((m, d) => m * (from[0] === d ? DUEL.same : CHART[from[0]]?.includes(d) ? DUEL.strong : 1), 1);
 
   // いつも同じ結果になる乱数
   const dice = (seed) => () => {
