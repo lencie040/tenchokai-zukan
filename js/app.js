@@ -60,7 +60,7 @@
   };
 
   // ---- データ ----
-  let list = [], places = {}, average = {}, statMax = 200, dataAt = null, first = true;
+  let list = [], crowd = null, places = {}, average = {}, statMax = 200, dataAt = null, first = true;
   const bouts = new Map(); // 計算ずみの対戦予想
   const state = {
     q: '', els: new Set(), ranks: new Set(), home: '', sort: 'no', flip: false, group: 'auto',
@@ -70,9 +70,10 @@
   function use(csv) {
     list = Sheet.toCharacters(csv);
     const edges = Satei.matchups(list); // 属性の相性は、いまいるキャラの顔ぶれで決まる
+    crowd = Satei.census(list); // 希少性も同じ
     for (const c of list) {
       c.edge = edges.get(c.id);
-      c.a = assess(c, c.edge);
+      c.a = assess(c, c.edge, crowd);
       c.find = plain([c.no, c.full, c.titleKana, c.kana, c.rank, c.galaxy, c.system, c.planet, c.country, ...c.elements, ...Object.values(c.skills)].join(' '));
     }
     places = {}; average = {};
@@ -464,7 +465,7 @@
     const row = sorted(list.filter((x) => inScope(x) && hits(x)));
     const line = row.includes(c) ? row : list, at = line.indexOf(c);
     const side = (x, rel, mark) => x ? h('a', { href: '#' + x.no, rel, class: rel, 'aria-label': `${rel === 'prev' ? '前' : '次'}のキャラ ${x.name}` }, h('span', { 'aria-hidden': 'true' }, mark), h('span', {}, h('small', {}, 'No.' + x.no), x.name)) : h('span', { class: rel });
-    const a = c.a, w = worth(c, c.edge), place = (key) => places[key].get(c.id);
+    const a = c.a, w = worth(c, c.edge, crowd), place = (key) => places[key].get(c.id);
     const plus = (n) => h('span', { class: 'plus' }, n > 0 ? '+' + fmt(n) : '0');
 
     const thumb = art(c, 'thumb', { loading: 'eager' });
@@ -518,7 +519,7 @@
       PARTS.map((p) => {
         const ls = a.lines.filter((l) => l.part === p.key);
         return h('div', { class: 'part' }, h('h3', {}, h('i', { class: 'p-' + p.key }), p.name, h('small', {}, p.note), h('b', {}, fmt(a.parts[p.key]))),
-          ls.length ? h('ul', {}, ls.map((l) => h('li', {}, h('span', {}, l.label), h('small', {}, l.how), h('b', {}, l.from === 'element' ? (l.value > 0 ? '+' : '−') + fmt(Math.abs(l.value)) : fmt(l.value))))) : h('p', {}, 'この効果を持つスキルはありません'));
+          ls.length ? h('ul', {}, ls.map((l) => h('li', {}, h('span', {}, l.label), h('small', {}, l.how), h('b', {}, l.from === 'element' ? (l.value > 0 ? '+' : '−') + fmt(Math.abs(l.value)) : fmt(l.value))))) : h('p', {}, p.key === 'rare' ? 'ほかのキャラと重ならない能力はありません' : 'この効果を持つスキルはありません'));
       }),
       h('p', { class: 'grand' }, '査定値', h('b', {}, fmt(a.total))),
       h('p', { class: 'note' }, `かわした1秒・止めた1秒は${RULE.foe}ダメージと数えます。`, a.haste > 1.005 && `知能${c.stats.int}なので、スキルは${Math.round(a.haste * 100) / 100}倍の速さで使えます。`, 'くわしい決まりは', h('a', { href: '#satei' }, '査定のしくみ'), 'へ。'));
@@ -699,7 +700,7 @@
             ['間合い', `${D.start}m離れて始める。射程の短いほうは、相手の攻撃を受けながら近づく`],
             ['時間切れ', `${D.time}秒で決着がつかなければ、残りHPの割合が多いほうの勝ち`],
           ].map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
-          h('p', { class: 'note' }, 'シートの数値で計算しています。ゲームの中の数値とちがうキャラは、実際の決闘の結果も変わります。属性ごとの効果（「氷」の鈍足など）、回復薬、コミュ力は入れていません。'))));
+          h('p', { class: 'note' }, 'シートの数値で計算しています。ゲームの中の数値とちがうキャラは、実際の決闘の結果も変わります。属性ごとの効果（「氷」の鈍足など）、回復薬、コミュ力、希少性は入れていません。'))));
   }
 
   // ---- 査定のしくみ ----
@@ -709,14 +710,15 @@
     return h('article', { class: 'panel doc' },
       h('h1', {}, '査定のしくみ'),
       h('p', { class: 'big-lead' }, `毎秒${RULE.foe}ダメージを与えてくる「標準の敵」と、1対1で${RULE.time}秒戦ったらどうなるか。`),
-      h('p', {}, '与えるダメージ、耐えられるダメージ、かわせるダメージ、止められるダメージを計算し、ぜんぶ同じ「ダメージの量」として足したものが査定値です。最後に、いまいるほかのキャラとの属性の相性をかけます。シートに書かれたことだけで決まるので、新しいキャラも同じ決まりで自動的に査定されます。'),
-      h('h2', {}, '5つの項目'),
+      h('p', {}, '与えるダメージ、耐えられるダメージ、かわせるダメージ、止められるダメージを計算し、ぜんぶ同じ「ダメージの量」として足したものが査定値です。最後に、いまいるほかのキャラとくらべて、属性の相性と希少性を入れます。シートに書かれたことだけで決まるので、新しいキャラも同じ決まりで自動的に査定されます。'),
+      h('h2', {}, `${PARTS.length}つの項目`),
       h('dl', { class: 'rules parts-list' }, PARTS.map((p) => [h('dt', {}, h('i', { class: 'p-' + p.key }), p.name), h('dd', {}, {
         attack: '通常攻撃とスキルで、敵に与えるダメージ。攻撃力・素早さ・スキルの威力で決まります。',
         guard: '倒れるまでに耐えられるダメージ。体力と防御力に、回復・復活・無敵のぶんを足します。',
         move: '動きでかわせるダメージ。素早さ、ジャンプや突進の距離、移動速度アップ、射程の長さで決まります。',
         control: '敵を止めて防げるダメージ。スタンや暗闇の秒数で決まります。',
         team: '仲間の力を引き出すぶん。コミュ力で決まります。',
+        rare: `ほかのキャラが持っていない能力や属性のぶん。${RULE.rare}点が満点です。`,
       }[p.key])])),
       h('h2', {}, 'ステータスの換算'),
       h('p', {}, '天鳥界オンラインで実際に使われている計算式と同じです。'),
@@ -744,8 +746,17 @@
       h('p', {}, 'ほかのキャラ全員と1回ずつ当たるとして、与えるダメージと受けるダメージが平均で何倍になるかを出し、火力と耐久にかけます。いまの属性の偏りがそのまま出るので、有利な相手が多い属性ほど高くなります。'),
       rows([
         ['倍率', `攻撃に乗るのは1つ目の属性だけ。得意な相手には${RULE.strong}倍（${chartText()}）、同じ属性には${RULE.same}倍（ゲームと同じ）`],
-        ['力の差', `差が大きい相手とは、相性が良くても悪くても勝敗が変わらないので、数えない。弱いほうの査定値（相性ぬき）が強いほうの${Math.round(RULE.close * 100)}%以上ならぜんぶ数え、そこから少しずつ減らして、${Math.round(RULE.apart * 100)}%以下なら0にする`],
+        ['力の差', `差が大きい相手とは、相性が良くても悪くても勝敗が変わらないので、数えない。弱いほうの査定値（相性と希少性ぬき）が強いほうの${Math.round(RULE.close * 100)}%以上ならぜんぶ数え、そこから少しずつ減らして、${Math.round(RULE.apart * 100)}%以下なら0にする`],
         ['顔ぶれ', 'キャラが増えると顔ぶれが変わるので、前からいるキャラの査定値も少し動く'],
+      ]),
+      h('h2', {}, '希少性'),
+      h('p', {}, '替えのきかないキャラほど高くなります。復活、無敵、スタンのような能力の種類と属性ごとに、いま何体が持っているかを数えます。'),
+      rows([
+        ['珍しさ', `持っているのが1体だけなら満点、全員なら0点。いまの${crowd.size}体なら、${[2, 5].filter((n) => n < crowd.size).map((n) => `${n}体で${Math.round((1 - Math.log(n) / Math.log(crowd.size)) * 100)}%`).join('、')}`],
+        ['足しかた', `珍しいものから順に${RULE.rareSteps.length}つまで。${RULE.rareSteps.map((k, i) => `${i + 1}つめは${k * 100}%`).join('、')}で足す。能力の数が多いだけでは高くならない`],
+        ['属性', `能力の${RULE.rareElement * 100}%の重さで数える。2つ目の属性も入れる`],
+        ['大きさ', `3つとも1体だけの能力なら${RULE.rare}点。順位が近いキャラどうしは入れかわるが、強さの差が大きいキャラはひっくり返らない`],
+        ['顔ぶれ', '同じ能力のキャラが増えると下がる'],
       ]),
       h('h2', {}, '入れていないもの'),
       h('ul', {}, h('li', {}, 'コストとランク'), h('li', {}, '属性ごとの効果（ゲームで「飛」につく移動速度+8%など。シートに数字が書かれていないため）'), h('li', {}, '一度に何体も当てられる強さ（1対1で計算するため）'), h('li', {}, 'レベルと覚醒')),
@@ -903,7 +914,7 @@
   async function sync() {
     const csv = await fetchSheet(), note = $('#sync');
     if (!csv) { note.textContent = `スプレッドシートを読めなかったので、${hm(dataAt)} の控えを表示しています。`; return; }
-    const same = JSON.stringify(Sheet.toCharacters(csv)) === JSON.stringify(list.map(({ a, find, ...c }) => c));
+    const same = JSON.stringify(Sheet.toCharacters(csv)) === JSON.stringify(list.map(({ a, edge, find, ...c }) => c));
     dataAt = new Date().toISOString();
     store.set('sheet', { at: dataAt, csv });
     note.textContent = `スプレッドシートと同期ずみ（${clock(dataAt)}）`;

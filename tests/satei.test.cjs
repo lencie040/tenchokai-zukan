@@ -129,11 +129,35 @@ test('力の差が大きい相手との相性は数えない', () => {
   assert.ok(Math.abs(weight(2 / (close + apart)) - 0.5) < 0.01);
 });
 
-test('属性を入れても、内訳の合計が合い、ステータスとスキルの効きは逆にならない', () => {
-  const edges = Satei.matchups(list);
+test('希少性は、持っているキャラが少ない能力ほど高い', () => {
+  const heal = '「癒」自身のHPを10回復', stun = '「止」前方4mの相手を2秒スタンさせる', float = '「浮」2秒間ダメージを受けない';
+  const make = (...skills) => skills.map((active, i) => ({ ...chara({}, { active }), id: i + 1, elements: ['火'] })); // 属性は全員同じなので0点
+  const rare = (all, i) => Satei.assess(all[i], undefined, Satei.census(all)).parts.rare;
+  const all = make(float, heal, heal, heal, ''), top = Satei.RULE.rare / Satei.RULE.rareSteps.reduce((a, b) => a + b, 0);
+  near(rare(all, 0), top, '1体だけ');
+  near(rare(all, 1), top * (1 - Math.log(3) / Math.log(5)), '5体中3体');
+  assert.equal(rare(all, 4), 0);
+  assert.equal(rare(make(heal, heal, heal), 0), 0); // 全員が持っていれば0点
+  assert.ok(rare(make(float, heal, heal, heal, float), 0) < rare(all, 0)); // 仲間が増えると下がる
+  assert.deepEqual(Satei.assess(all[0], undefined, Satei.census(all.slice(0, 1))), Satei.assess(all[0])); // 1体だけならくらべられない
+  const el = make(heal, heal, heal); el[0].elements = ['火', '水'];
+  near(rare(el, 0), top * Satei.RULE.rareElement, '属性は半分');
+  assert.equal(Satei.census([...all, { stats: { hp: null }, skills: { active: stun }, elements: [] }]).owners.has('スタン'), false); // 数値のないキャラは数えない
+});
+
+test('希少性は満点をこえず、能力の種類を正しく数える', () => {
+  const crowd = Satei.census(list), names = (skill, el = []) => Satei.traits({ skills: { active: skill }, elements: el }).map((t) => t.name);
+  for (const c of list) assert.ok(Satei.assess(c, undefined, crowd).parts.rare <= Satei.RULE.rare + 1, c.name);
+  assert.deepEqual(names('「ふあぁぁ...」一部のデバフ(現状はスタンのみ)を受けない'), ['スタン無効']);
+  assert.deepEqual(names('「レンシェー♪」自身の周囲5mの敵をスタン(2秒)させ、後方へ10mジャンプ', ['草', '飛']), ['後方への回避', 'スタン', '草属性', '飛属性']);
+  assert.deepEqual(names('「なにするのです！？」移動速度1.7倍と復活予約(30%)を付与するフィールドを展開する'), ['復活', '移動速度アップ']);
+});
+
+test('属性と希少性を入れても、内訳の合計が合い、ステータスとスキルの効きは逆にならない', () => {
+  const edges = Satei.matchups(list), crowd = Satei.census(list);
   assert.equal(edges.size, list.length);
   for (const c of list) {
-    const edge = edges.get(c.id), a = Satei.assess(c, edge), w = Satei.worth(c, edge);
+    const edge = edges.get(c.id), a = Satei.assess(c, edge, crowd), w = Satei.worth(c, edge, crowd);
     assert.equal(a.lines.reduce((t, l) => t + l.value, 0), a.total);
     assert.ok(Object.values(a.parts).every((v) => v >= 0));
     assert.ok([...Object.values(w.stats), ...Object.values(w.skills)].every((v) => v >= 0), c.name);

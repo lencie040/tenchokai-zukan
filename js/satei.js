@@ -2,7 +2,7 @@
  *
  * 「標準の敵と1対1で30秒戦ったら」を計算し、結果をぜんぶダメージの量に直して足します。
  * ステータスの換算式は天鳥界オンライン（tenchokai/js/game.js の calcStats）と同じです。
- * 最後に、いまいるほかのキャラとの属性の相性を、火力と耐久にかけます。
+ * 最後に、いまいるほかのキャラとの属性の相性を火力と耐久にかけ、能力と属性の珍しさを足します。
  * コストとランクは使いません。数字を調整したいときは RULE だけを書き換えてください。
  */
 (function (root, make) {
@@ -33,6 +33,10 @@
     // 弱いほうの査定値（相性ぬき）が強いほうの何割あるかで決める。対戦予想で勝率の動きを測って合わせた数字
     close: 0.85,      // ここまでなら、相性をぜんぶ数える
     apart: 0.55,      // ここまで離れたら、まったく数えない。あいだは少しずつ減らす
+    // 希少性。能力や属性の珍しさは、持っているのが1体だけなら1、全員なら0
+    rare: 150,        // 希少性の満点。査定値の平均の5%くらい
+    rareSteps: [1, 0.5, 0.25], // 珍しいものから順に、この割合で足す（4つめからは数えない）
+    rareElement: 0.5, // 属性の珍しさは、能力の珍しさのこの割合で数える
   };
 
   const PARTS = [
@@ -41,6 +45,7 @@
     { key: 'move', name: '立ち回り', note: 'かわせるダメージ' },
     { key: 'control', name: '妨害', note: '止めて防ぐダメージ' },
     { key: 'team', name: '連携', note: '仲間から引き出す力' },
+    { key: 'rare', name: '希少性', note: 'ほかにいない珍しさ' },
   ];
 
   // 敵を止める効果。1 = その間いっさい攻撃されない
@@ -197,9 +202,36 @@
     atkF: 0.6 + st.atk / 100,                      // 威力にかける倍率
   });
 
+  // 能力の種類。希少性で「同じ能力を持つキャラが何体いるか」を数えるのに使う
+  const ABILITIES = [
+    ['復活', (e) => e.revive], ['無敵', (e) => e.immune], ['回復', (e) => e.heal || e.drain], ['シールド', (e) => e.shield],
+    ['攻撃力アップ', (e) => e.attack > 1], ['攻撃速度アップ', (e) => e.rapid > 1], ['防御力アップ', (e) => e.armor > 1], ['ダメージ軽減', (e) => e.cut],
+    ['最大HPアップ', (e) => e.body > 1], ['移動速度アップ', (e) => e.speed > 1], ['スキルの再発動', (e) => e.again], ['再使用の短縮', (e) => e.faster],
+    ['突進', (e) => e.go === 'dash'], ['後方への回避', (e) => e.go === 'back'], ['乗り物', (e) => e.go === 'ride'],
+  ];
+  // そのキャラが持つ能力と属性 → [{ name, from, scale }]。同じものは1回だけ
+  function traits(c) {
+    const out = new Map(), put = (name, from, scale) => { if (!out.has(name)) out.set(name, { name, from, scale }); };
+    for (const { key } of SLOTS) {
+      const e = readSkill(c.skills?.[key])?.effects;
+      if (!e) continue;
+      for (const [name, has] of ABILITIES) if (has(e)) put(name, key, 1);
+      if (e.control) put(e.controlName, key, 1);
+      if (e.resist) put(`${e.resist}無効`, key, 1);
+    }
+    for (const el of c.elements || []) put(`${el}属性`, 'elements', RULE.rareElement);
+    return [...out.values()];
+  }
+  // いまいるキャラの能力と属性を数える → { size, owners: Map(名前 → 持っている数) }
+  function census(list) {
+    const able = list.filter((c) => assess(c)), owners = new Map();
+    for (const c of able) for (const { name } of traits(c)) owners.set(name, (owners.get(name) || 0) + 1);
+    return { size: able.length, owners };
+  }
+
   // c.stats = {hp, atk, def, com, spd, int}、c.skills = {active, passive, special, weapon}（文章のまま）
-  // edge = matchups() で出した相性。渡さなければ、相性ぬきで査定する
-  function assess(c, edge) {
+  // edge = matchups() で出した相性、crowd = census() で数えた顔ぶれ。渡さなければ、それぬきで査定する
+  function assess(c, edge, crowd) {
     const st = c.stats || {};
     if (STATS.some((k) => !Number.isFinite(st[k]))) return null; // 数値がそろうまでは査定しない
 
@@ -352,6 +384,16 @@
       put('guard', `${tell(edge.take, '弱点を突いてくる相手', '攻撃が効きにくい相手')} → 受けるダメージは平均${r2(edge.guard)}倍`, sum('guard') * (1 / edge.guard - 1));
     }
 
+    // ---- 希少性 ----
+    if (crowd?.size > 1) {
+      const full = RULE.rare / RULE.rareSteps.reduce((a, b) => a + b, 0);
+      traits(c).map((t) => {
+        const n = Math.max(1, crowd.owners.get(t.name) || 0);
+        return { ...t, n, rate: Math.max(0, 1 - Math.log(n) / Math.log(crowd.size)) * t.scale };
+      }).sort((a, b) => b.rate - a.rate).slice(0, RULE.rareSteps.length)
+        .forEach((t, i) => add('rare', t.from, t.name, `${crowd.size}体のうち${t.n}体${t.n === 1 ? 'だけ' : ''}${t.scale < 1 ? `。属性なので${t.scale * 100}%` : ''}${i ? `。${i + 1}番めなので${RULE.rareSteps[i] * 100}%` : ''}`, full * RULE.rareSteps[i] * t.rate));
+    }
+
     for (const l of lines) l.value = Math.round(l.value);
     const parts = Object.fromEntries(PARTS.map(({ key }) => [key, lines.filter((l) => l.part === key).reduce((t, l) => t + l.value, 0)]));
     return {
@@ -381,10 +423,10 @@
   }
 
   // それぞれの数値が査定値を何点押し上げているか（その数値が無かったときとの差）
-  function worth(c, edge) {
-    const base = assess(c, edge);
+  function worth(c, edge, crowd) {
+    const base = assess(c, edge, crowd);
     if (!base) return null;
-    const without = (patch) => base.total - assess({ ...c, ...patch }, edge).total;
+    const without = (patch) => base.total - assess({ ...c, ...patch }, edge, crowd).total;
     const out = { stats: {}, skills: {} };
     for (const k of STATS) out.stats[k] = without({ stats: { ...c.stats, [k]: 0 } });
     for (const { key } of SLOTS) if (splitSkill(c.skills?.[key])) out.skills[key] = without({ skills: { ...c.skills, [key]: '' } });
@@ -399,5 +441,5 @@
     return sorted;
   }
 
-  return { RULE, PARTS, SLOTS, STATS, CHART, element, matchups, splitSkill, readSkill, convert, assess, worth, rankBy };
+  return { RULE, PARTS, SLOTS, STATS, CHART, element, matchups, traits, census, splitSkill, readSkill, convert, assess, worth, rankBy };
 });

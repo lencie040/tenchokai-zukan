@@ -9,7 +9,7 @@
   --gold: #f2b544;
   --pink: #cf3679;
   --red: #e0405a; --blue: #2b6fd0; /* 赤コーナーと青コーナー */
-  --attack: #e5533d; --guard: #2f7fd6; --move: #f0a020; --control: #7a55d8; --team: #00a886;
+  --attack: #e5533d; --guard: #2f7fd6; --move: #f0a020; --control: #7a55d8; --team: #00a886; --rare: #b03080;
   --font: "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
   --edge: max(20px, env(safe-area-inset-left));
   --bar: 60px;
@@ -176,7 +176,7 @@ input::placeholder { color: #776da2; opacity: 1; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 2px 8px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
 .legend li { display: flex; align-items: center; gap: 6px; } .legend b { font-weight: 800; } .legend span { color: var(--ink-2); }
 .legend i, .part i, .parts-list i { flex: none; width: 12px; height: 12px; border-radius: 4px; }
-.p-attack { background: var(--attack); } .p-guard { background: var(--guard); } .p-move { background: var(--move); } .p-control { background: var(--control); } .p-team { background: var(--team); } .p-sheet { background: #6b62b0; }
+.p-attack { background: var(--attack); } .p-guard { background: var(--guard); } .p-move { background: var(--move); } .p-control { background: var(--control); } .p-team { background: var(--team); } .p-rare { background: var(--rare); } .p-sheet { background: #6b62b0; }
 .row { display: grid; grid-template-columns: 46px 52px minmax(150px, 236px) 1fr 84px; gap: 14px; align-items: center; padding: 9px 8px; border-bottom: 1px solid var(--line); text-decoration: none; }
 .rows li:last-child .row { border-bottom: 0; }
 .row .mini { width: 52px; height: 52px; } .row .place { text-align: center; } .row .place b { font-size: 22px; color: var(--ink-2); } .row .place.top b { font-size: 28px; color: var(--ink); }
