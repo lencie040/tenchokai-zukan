@@ -432,13 +432,11 @@
     out.append(h('div', { class: 'panel' }, legend,
       h('ol', { class: 'rows' }, shown.map(({ item: c, place, value }) => {
         const whole = places[m.key].get(c.id);
-        const moved = m.key === 'total' ? places.sum.get(c.id) - whole : 0;
         return h('li', {}, h('a', { class: 'row', href: '#' + c.no, style: tint(c) },
           h('span', { class: 'place' + (value > 0 && place <= 3 ? ' top' : '') }, h('b', {}, value > 0 ? place : '—'), value > 0 && h('span', { class: 'sr' }, '位')),
           h('span', { class: 'mini' }, art(c, 'thumb')),
           h('span', { class: 'rname' }, h('span', { class: 'ttl' }, c.title), h('strong', {}, c.name, rankTag(c.rank)),
-            state.els.size || state.ranks.size || state.home ? value > 0 && h('small', {}, `全体では${whole}位`)
-              : moved ? h('small', {}, `シートの合計では${places.sum.get(c.id)}位`) : ''),
+            (state.els.size || state.ranks.size || state.home) && value > 0 && h('small', {}, `全体では${whole}位`)),
           m.sheet ? h('span', { class: 'parts', 'aria-hidden': 'true' }, h('i', { class: 'p-sheet', style: { width: value / max * 100 + '%' } })) : bar(c, max, m.key === 'total' ? null : m.key),
           h('span', { class: 'score' }, fmt(value)),
           m.key === 'total' && h('span', { class: 'sr' }, '内訳は' + PARTS.map((p) => `${p.name}${c.a.parts[p.key]}`).join('、'))));
