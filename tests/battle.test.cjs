@@ -146,3 +146,14 @@ test('受けたダメージを返す。射程の長い攻撃は返せず、返�
   const show = Battle.predict(chara(1, { hp: 200 }, { special: '「極」前回、相手からの攻撃を受けたスキルの射程距離が15m以下なら受けたダメージの100%を相手に即座に与える' }), foe).replay();
   assert.ok(show.lines.some((l) => l.key === 'special' && l.damage > 0));
 });
+
+test('壁は相手を止め、広いほど長い。だんだん上がる移動速度も効く', () => {
+  const wall = (w) => ({ active: `「壁」前方12mに横幅${w}mの電気の壁を作り出す。電気の壁は10秒間持続する。` }), foe = chara(2, {}), base = rate(chara(1, {}), foe);
+  assert.ok(rate(chara(1, {}, wall(10)), foe) > base);
+  assert.ok(rate(chara(1, {}, wall(30)), foe) > rate(chara(1, {}, wall(10)), foe));
+  const show = Battle.predict(chara(1, {}, wall(10)), foe).replay();
+  assert.ok(show.lines.some((l) => l.key === 'active' && l.wall > 0.5 && l.wall < 2));
+  const up = { ...wall(10), passive: '「速」アクティブスキルを打つたび移動速度バフを手にいれる。スタックは*1.1,*1.2,...*1.5まで。10秒間アクティブスキルを撃たないと1段階減る。' };
+  const shooter = chara(2, { atk: 100 }, { active: '「弾」前方12mに威力60の弾を1つ放つ' });
+  assert.ok(rate(chara(1, { spd: 200 }, up), shooter) > rate(chara(1, { spd: 200 }, wall(10)), shooter));
+});

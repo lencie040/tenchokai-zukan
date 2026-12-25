@@ -246,6 +246,16 @@ test('回復した体力には、防御力アップと被ダメージ減も効�
   near(line(chara({}, { active: heal, passive: '「ふわふわ」受けるダメージを50%減らす' }), 'guard', 'active'), 25 * n * 1.5 * 2);
 });
 
+test('壁は回りこむ時間、だんだん上がる移動速度は真ん中の値で数える', () => {
+  const R = Satei.RULE, wall = (w, s) => `「壁」前方12mに横幅${w}mの電気の壁を作り出す。電気の壁は${s}秒間持続する。`, n = R.time / R.cooldown.active;
+  near(line(chara({}, { active: wall(10, 10) }), 'control', 'active'), 5 / R.foeSpeed * n * R.foe);
+  near(line(chara({}, { active: wall(100, 1) }), 'control', 'active'), 1 * n * R.foe, '壁が先に消える');
+  const e = Satei.readSkill('「速」アクティブスキルを打つたび移動速度バフを手にいれる。スタックは*1.1,*1.2,...*1.5まで。10秒間アクティブスキルを撃たないと1段階減る。').effects;
+  assert.equal(e.speed, 1.3);
+  assert.deepEqual([e.climb, e.when, e.attack, e.lasts], [{ stat: 'speed', from: 1.1, to: 1.5, fade: 10 }, 'active', undefined, undefined]);
+  assert.equal(Satei.readSkill('「攻」アクティブスキルを打つたび攻撃力バフを手にいれる。スタックは*1.1,*1.2,...*1.5まで。').effects.climb.stat, 'attack');
+});
+
 test('チャージと硬直のあいだは通常攻撃ができない', () => {
   const T = Satei.RULE.time, n = T / Satei.RULE.cooldown.special, base = line(chara({}, {}), 'attack', 'stat');
   const c = chara({}, { special: '「大砲」2秒チャージし、前方20mに威力90の弾を1つ放つ。自身は1秒間硬直する。' });

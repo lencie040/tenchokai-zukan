@@ -12,7 +12,7 @@
   else root.Battle = api;
 })(typeof self !== 'undefined' ? self : this, function (Satei) {
   'use strict';
-  const { RULE, SLOTS, INNATE, STATS, landed, CHART, element, splitSkill, readSkill, convert } = Satei;
+  const { RULE, SLOTS, INNATE, STATS, landed, detour, CHART, element, splitSkill, readSkill, convert } = Satei;
 
   const DUEL = {
     fights: 1000,  // 何回戦わせて勝率を出すか
@@ -70,18 +70,20 @@
     const two = [a, b].map((p, i) => ({
       i, p, hp: p.maxHp, shield: 0, shots: [], until: {}, level: 0, stock: 0,
       tone: 1 + (roll() * 2 - 1) * DUEL.luck, next: roll() * p.interval,
-      ready: { active: 0, special: 0, weapon: 0 }, busy: 0, lock: 0, stop: 0, pin: 0, safe: 0, last: null, mend: 0, mendEnd: 0, echo: null, revive: 0,
+      ready: { active: 0, special: 0, weapon: 0 }, busy: 0, lock: 0, stop: 0, pin: 0, block: 0, raised: 0, safe: 0, last: null, mend: 0, mendEnd: 0, echo: null, revive: 0,
     }));
     two[0].foe = two[1]; two[1].foe = two[0];
     let t = 0, gap = DUEL.start, casts = 0;
 
+    // だんだん上がる強化が、いま何段階か。しばらく使わないと下がる
+    const steps = (me, { climb: c }) => Math.max(0, me.level - (c.fade ? Math.floor((t - me.raised) / c.fade + 1e-9) : 0));
     // 効いている強化をかけ合わせる
     const boost = (me, stat) => {
       let m = 1;
       for (const { key, e } of me.p.boosts) {
         if (!e[stat] || t >= (me.until[key] ?? 0) || (e.pinch && me.hp > me.p.maxHp * e.pinchAt)) continue;
         m *= stat === 'cut' ? 1 - Math.min(90, e.cut) / 100
-          : stat === 'attack' && e.climb && e.when ? Math.min(e.climb.to, 1 + (e.climb.from - 1) * me.level) : e[stat];
+          : e.climb?.stat === stat && e.when ? Math.min(e.climb.to, 1 + (e.climb.from - 1) * steps(me, e)) : e[stat];
       }
       return m;
     };
@@ -94,7 +96,13 @@
       const one = e.heal && (e.healRate ? me.p.maxHp * e.heal / 100 : e.heal), long = e.lasts ?? (INNATE.includes(key) ? Infinity : RULE.lasting);
       if (e.healWhen === 'use' || (e.healWhen === 'hit' && INNATE.includes(key))) heal(me, one, cast);
       if (e.healWhen === 'second' || e.healWhen === 'every') { me.mend = one / (e.healEach || 1); me.mendEnd = t + long; me.mendCast = cast; }
-      if (BOOSTS.some((k) => e[k])) { me.until[key] = t + long; me.level++; }
+      if (BOOSTS.some((k) => e[k])) me.until[key] = t + long;
+      if (e.climb) { me.level = Math.min(Math.round((e.climb.to - 1) / (e.climb.from - 1)), steps(me, e) + 1); me.raised = t; }
+      if (e.wall) { // 相手は、回りこむまで近づけず、攻撃もできない
+        const sec = detour(e, me.foe.p.speed * boost(me.foe, 'speed'));
+        me.foe.block = Math.max(me.foe.block, t + sec);
+        tell?.({ t, who: me.i, type: 'wall', cast, value: sec });
+      }
       if (e.immune) me.safe = Math.max(me.safe, t + e.immune);
       if (e.shield || e.body > 1) me.shield = Math.max(me.shield, (e.shield || 0) + me.p.maxHp * ((e.body || 1) - 1));
       if (e.revive) me.revive = e.revive;
@@ -157,7 +165,9 @@
     const useful = (me, { key, e, aims, range, owned }) => {
       const { p, foe } = me, near = gap <= foe.p.reach;
       if (owned ? !me.stock : t < me.ready[key]) return false;
+      if (aims && t < me.block) return false;
       if (aims && gap > (e.go === 'ride' ? Math.min(range, e.travel / 2) : range)) return false; // 乗る技は、近づかれてから使って通りぬける
+      if (e.wall && !aims) return near && t >= foe.block && foe.next <= t + 2 * DUEL.step; // 相手が攻撃してくる直前に出す
       return e.power || e.grant || (returns(me, e) && t >= foe.safe) || (e.control && t >= foe.stop && stops(foe, e))
         || (e.heal && e.healWhen !== 'hit' && p.maxHp - me.hp >= (e.healRate ? p.maxHp * e.heal / 100 : e.heal) * (e.healWhen === 'second' ? e.lasts ?? RULE.lasting : 1))
         || (BOOSTS.some((k) => e[k]) && t >= (me.until[key] ?? 0)) || (e.immune && near) || ((e.shield || e.body) && !me.shield)
@@ -187,7 +197,7 @@
       if (me.echo) { const s = me.echo; me.echo = null; use(me, s, true); return; }
       const s = p.kit.find((k) => useful(me, k));
       if (s) use(me, s);
-      else if (t >= me.next && gap <= DUEL.reach) { me.next = t + p.interval / boost(me, 'rapid'); me.shots.push({ ...basic, at: t + gap / DUEL.flight }); }
+      else if (t >= me.next && t >= me.block && gap <= DUEL.reach) { me.next = t + p.interval / boost(me, 'rapid'); me.shots.push({ ...basic, at: t + gap / DUEL.flight }); }
     };
 
     const end = (win, over) => ({ win: win.i, t, over, rest: Math.max(0, win.hp / win.p.maxHp), left: two.map((x) => Math.max(0, x.hp / x.p.maxHp)) });
@@ -195,7 +205,7 @@
     for (let n = 0; n * DUEL.step < DUEL.time; n++) {
       t = n * DUEL.step;
       let walk = 0; // 射程の短いほうが近づく。届く距離に入ったら、長いほうも自分の間合いまで寄る
-      for (const { p, foe, lock, pin } of two) if (t >= lock && t >= pin && gap > p.near && (p.reach <= foe.p.reach || gap <= foe.p.reach)) walk += p.speed * boost(foe.foe, 'speed') * DUEL.step;
+      for (const { p, foe, lock, pin, block } of two) if (t >= lock && t >= pin && t >= block && gap > p.near && (p.reach <= foe.p.reach || gap <= foe.p.reach)) walk += p.speed * boost(foe.foe, 'speed') * DUEL.step;
       gap = Math.max(Math.min(gap, 1), gap - walk);
       const lead = roll() < 0.5 ? 0 : 1; // 同じ瞬間にどちらが先に動くかは、そのつど五分五分
       for (const me of [two[lead], two[1 - lead]]) {
@@ -247,6 +257,7 @@
       if (e.type === 'hit') { line.hits++; line.damage += e.value; line.at ??= e.t; }
       if (e.type === 'miss') line.miss++;
       if (e.type === 'stop') { line.stop = e.value; line.at ??= e.t; }
+      if (e.type === 'wall') line.wall = e.value;
       if (e.type === 'heal') line.heal += e.value;
     });
     const last = end.left.map((x) => x);

@@ -24,6 +24,7 @@
     barrage: 3,       // 数が書かれていない「弾幕」が1回で当たる数
     tick: 0.4,        // 「◯秒間放つ」攻撃が当たる間隔（秒）
     lasting: 9,       // 効果時間が書かれていないフィールドやバフの長さ（秒）
+    wall: 5,          // 横幅が書かれていない壁の横幅（m）
     body: 2,          // 扇形に広がる弾が、1体に当たる幅（m）。ゲームの弾と体の大きさ
     dodge: 0.1,       // 移動速度が1m/秒速いごとに、攻撃をかわせる割合
     dodgeMax: 0.9,    // どんなに動いても、かわせるのはこの割合まで
@@ -135,6 +136,9 @@
       e.within = find(s, '射程(?:距離)?(?:が|は)?' + N + 'm(?:以下|以内|まで)') ?? undefined;
     }
 
+    // 壁。相手は、横幅の半分だけ横へ動いて回りこむ
+    if (/壁を?[^。、]{0,4}?(?:作|張|出|生成|設置|展開|召喚|立て)/.test(s)) e.wall = { width: find(s, '(?:横)?幅' + N + 'm') ?? RULE.wall, sec: seconds(s) ?? RULE.lasting };
+
     // 守り
     if (/ダメージを受けない|無敵|ダメージ無効|ダメージを無効/.test(s)) e.immune = seconds(s) ?? RULE.lasting;
     e.cut = find(s, '(?:被ダメージ|受けるダメージ)(?:を|が)?' + N + '%') ?? undefined;
@@ -150,10 +154,11 @@
     e.body = boost('最大HP|最大体力|体力');
     e.rapid = boost('攻撃速度');
     e.attack = boost('攻撃力|与えるダメージ|与ダメージ');
-    if (/攻撃力(?!デバフ)/.test(s) && !e.attack) {
+    const rising = /攻撃力(?!デバフ)/.test(s) && !e.attack ? 'attack' : /移動速度|素早さ/.test(s) && !e.speed ? 'speed' : null;
+    if (rising) {
       const steps = every(s, '[*x×]' + N).concat(every(s, N + '倍'));
-      if (steps.length) e.attack = (Math.min(...steps) + Math.max(...steps)) / 2; // だんだん上がるものは真ん中の値
-      if (steps.length > 1) e.climb = { from: Math.min(...steps), to: Math.max(...steps) };
+      if (steps.length) e[rising] = r2((Math.min(...steps) + Math.max(...steps)) / 2); // だんだん上がるものは真ん中の値
+      if (steps.length > 1) e.climb = { stat: rising, from: Math.min(...steps), to: Math.max(...steps), fade: find(s, N + '秒(?:の)?間[^。]*?(?:ない|なければ)[^。]*?段階') ?? undefined }; // fade = 使わないと1段階下がる秒数
     }
     if (e.speed || e.attack || e.cut || e.armor || e.body || e.rapid || e.healWhen === 'second') {
       e.lasts = find(s, N + '秒(?:の)?間(?!アクティブ|スキル|攻撃し|使)') ?? undefined;
@@ -204,6 +209,8 @@
   const INNATE = ['passive', 'aura']; // 使わなくても効いているもの
   // 扇形に広がる攻撃が、d メートル先の1体に当たる数
   const landed = (e, d) => (e.fan ? Math.max(1, Math.round(e.hits * Math.min(1, RULE.body / (e.fan * d / (e.range || d))))) : e.hits);
+  // 壁を回りこむのにかかる時間（秒）。壁が消えれば、そこで終わり
+  const detour = (e, speed) => Math.min(e.wall.sec, e.wall.width / 2 / speed);
   const STATS = ['hp', 'atk', 'def', 'com', 'spd', 'int'];
   const r1 = (n) => Math.round(n * 10) / 10;
   const r2 = (n) => Math.round(n * 100) / 100;
@@ -223,7 +230,7 @@
     ['復活', (e) => e.revive], ['無敵', (e) => e.immune], ['回復', (e) => e.heal || e.drain], ['シールド', (e) => e.shield],
     ['攻撃力アップ', (e) => e.attack > 1], ['攻撃速度アップ', (e) => e.rapid > 1], ['防御力アップ', (e) => e.armor > 1], ['ダメージ軽減', (e) => e.cut], ['ダメージ返し', (e) => e.reflect],
     ['最大HPアップ', (e) => e.body > 1], ['移動速度アップ', (e) => e.speed > 1], ['スキルの再発動', (e) => e.again], ['再使用の短縮', (e) => e.faster],
-    ['突進', (e) => e.go === 'dash'], ['後方への回避', (e) => e.go === 'back' || e.back], ['乗り物', (e) => e.go === 'ride'],
+    ['突進', (e) => e.go === 'dash'], ['後方への回避', (e) => e.go === 'back' || e.back], ['乗り物', (e) => e.go === 'ride'], ['壁', (e) => e.wall],
   ];
   // そのキャラが持つ能力と属性 → [{ name, from, scale }]。同じものは1回だけ
   function traits(c) {
@@ -382,7 +389,7 @@
       const e = fx(key), n = uses[key];
       if (e.travel) evade(key, title(key), `${e.back ? `${e.travel}mつめて${e.back}m離れる` : `${e.travel}m動く`} × ${r1(n)}回`, (e.travel + (e.back || 0)) / RULE.safeMeters * n * RULE.foe);
       if (e.speed > 1) {
-        evade(key, title(key), `移動速度${r2(e.speed)}倍（30秒のうち${r1(share(key) * T)}秒）`,
+        evade(key, title(key), `移動速度${r2(e.speed)}倍${e.climb ? `（${e.climb.from}〜${e.climb.to}倍の真ん中）` : ''}（30秒のうち${r1(share(key) * T)}秒）`,
           Math.min(RULE.dodgeMax, (e.speed - 1) * speed * RULE.dodge) * share(key) * foeTotal);
       }
     }
@@ -402,6 +409,14 @@
       const v = Math.min(foeTotal - stopped, e.control * times * RULE.foe);
       stopped += v;
       add('control', key, title(key), `${e.controlSec}秒の${e.controlName} × ${r1(times)}回`, v);
+    }
+
+    for (const { key } of SLOTS) {
+      const e = fx(key);
+      if (!e.wall) continue;
+      const sec = detour(e, RULE.foeSpeed), times = count(key) * odds(key), v = Math.min(foeTotal - stopped, sec * times * RULE.foe);
+      stopped += v;
+      add('control', key, title(key), `横幅${e.wall.width}mの壁を敵が回りこむ${r1(sec)}秒 × ${r1(times)}回`, v);
     }
 
     // ---- 連携 ----
@@ -476,5 +491,5 @@
     return sorted;
   }
 
-  return { RULE, PARTS, SLOTS, INNATE, landed, STATS, CHART, element, matchups, traits, census, splitSkill, readSkill, convert, assess, worth, rankBy };
+  return { RULE, PARTS, SLOTS, INNATE, landed, detour, STATS, CHART, element, matchups, traits, census, splitSkill, readSkill, convert, assess, worth, rankBy };
 });
