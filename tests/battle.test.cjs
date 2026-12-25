@@ -29,7 +29,7 @@ test('左右を入れ替えても、何度計算しても、同じ予想にな�
     assert.equal(one.rate, rate(a, b, { fights: 200 }));
     const x = one.replay(), y = two.replay();
     assert.equal(x.t, y.t);
-    if (one.rate !== 0.5) assert.deepEqual(x.curve.at(-1), [y.curve.at(-1)[0], y.curve.at(-1)[2], y.curve.at(-1)[1]]);
+    assert.deepEqual(x.curve.at(-1), [y.curve.at(-1)[0], y.curve.at(-1)[2], y.curve.at(-1)[1]]);
   }
 });
 

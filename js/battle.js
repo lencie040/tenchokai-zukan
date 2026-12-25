@@ -252,7 +252,7 @@
       all.push({ seed: i * 7919, win: side(f.win), t: f.t, rest: f.rest, over: f.over });
     }
     const rate = all.filter((f) => !f.win).length / fights;
-    return { rate, all, replay: () => replay(a, b, flip, all, rate >= 0.5 ? 0 : 1) };
+    return { rate, all, replay: () => replay(a, b, flip, all, rate > 0.5 || (rate === 0.5 && !flip) ? 0 : 1) }; // ちょうど五分なら、番号の小さいほうが勝つ1戦を見せる
   }
 
   const middle = (list) => [...list].sort((x, y) => x - y)[list.length >> 1];
