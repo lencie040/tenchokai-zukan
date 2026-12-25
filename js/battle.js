@@ -49,7 +49,7 @@
     const kit = ['weapon', 'special', 'active'].filter((k) => fx[k]).map((key) => {
       const e = fx[key];
       return {
-        key, e, aims: !!(e.power || e.control), owned: key === 'weapon' && !!giver, // owned = 手に入れた数だけ使える
+        key, e, aims: !!(e.power || e.control || e.poison), owned: key === 'weapon' && !!giver, // owned = 手に入れた数だけ使える
         // 扇形に広がる攻撃は、半分くらい当たる近さまで待ってから使う
         range: e.fan ? Math.min(e.range, 2 * RULE.body * e.range / e.fan) : e.range ?? Math.max(DUEL.reach, e.travel || 0),
         wait: RULE.cooldown[key === 'active' ? 'active' : 'special'] / body.haste,
@@ -70,7 +70,7 @@
     const two = [a, b].map((p, i) => ({
       i, p, hp: p.maxHp, shield: 0, shots: [], until: {}, level: 0, stock: 0,
       tone: 1 + (roll() * 2 - 1) * DUEL.luck, next: roll() * p.interval,
-      ready: { active: 0, special: 0, weapon: 0 }, busy: 0, lock: 0, stop: 0, pin: 0, block: 0, raised: 0, safe: 0, last: null, mend: 0, mendEnd: 0, echo: null, revive: 0,
+      ready: { active: 0, special: 0, weapon: 0 }, busy: 0, lock: 0, stop: 0, pin: 0, block: 0, raised: 0, venom: null, safe: 0, last: null, mend: 0, mendEnd: 0, echo: null, revive: 0,
     }));
     two[0].foe = two[1]; two[1].foe = two[0];
     let t = 0, gap = DUEL.start, casts = 0;
@@ -130,12 +130,25 @@
       tell?.({ t, who: me.i, type: 'hit', key, cast, value: v });
       fall(me.foe);
     };
+    // 毒。1秒ごとにダメージ。もう一度かかると、時間が延びる
+    const sicken = (me, e, key, cast) => { me.foe.venom = { next: t + 1, ...me.foe.venom, end: t + e.poison, key, cast }; };
+    const sting = (me) => {
+      const { p, foe } = me, v = foe.venom;
+      if (!v || t < v.next - 1e-9) return;
+      const d = t < foe.safe ? 0 : RULE.poison * p.atkF * boost(me, 'attack') * p.edge * DUEL.damage * me.tone / (1 + foe.p.def / 100 * boost(foe, 'armor')) * boost(foe, 'cut');
+      hurt(foe, d);
+      tell?.({ t, who: me.i, type: 'hit', key: v.key, cast: v.cast, value: d });
+      v.next += 1;
+      if (v.next > v.end + 1e-9) foe.venom = null;
+      fall(foe);
+    };
     // パッシブと特殊属性のきっかけ
     const spark = (me, when) => { for (const { key, e } of me.p.innate) if (e.when === when) trigger(me, e, key); };
     const trigger = (me, e, key) => {
       if ((e.chance && roll() >= e.chance) || (e.pinch && me.hp > me.p.maxHp * e.pinchAt)) return;
       if (e.power) for (let i = 0; i < e.hits; i++) me.shots.push({ at: t + DUEL.step, e, key, cast: 0 });
       else if (e.control) hold(me.foe, e, key);
+      if (e.poison) sicken(me, e, key);
       if (returns(me, e)) reflect(me, e, key);
       apply(me, e, key);
     };
@@ -143,7 +156,8 @@
       const { p, foe } = me;
       const faster = foe.p.speed * boost(foe, 'speed') - p.speed * boost(me, 'speed'); // 相手より速いほど、かわしやすい
       // 通常攻撃は相手を追いかけるので、かならず当たる（ゲームと同じ）。動けない相手には、スキルもかならず当たる
-      if (key !== 'basic' && t >= foe.pin && t >= foe.lock && roll() < Math.min(0.9, DUEL.miss + faster * RULE.dodge)) { tell?.({ t, who: me.i, type: 'miss', key, cast }); return; }
+      if (e.field && gap > e.range) { tell?.({ t, who: me.i, type: 'miss', key, cast }); return; } // 中にいなければ当たらず、いればかならず当たる
+      if (key !== 'basic' && !e.field && t >= foe.pin && t >= foe.lock && roll() < Math.min(0.9, DUEL.miss + faster * RULE.dodge)) { tell?.({ t, who: me.i, type: 'miss', key, cast }); return; }
       if (e.power) {
         const raw = e.power * p.atkF * boost(me, 'attack') * p.edge * DUEL.damage * me.tone * (1 + (roll() * 2 - 1) * DUEL.spread);
         const v = t < foe.safe ? 0 : raw / (1 + foe.p.def / 100 * boost(foe, 'armor')) * boost(foe, 'cut');
@@ -159,6 +173,7 @@
         }
       }
       if (e.control) hold(foe, e, key, cast);
+      if (e.poison) sicken(me, e, key, cast);
       fall(foe);
     };
 
@@ -168,8 +183,8 @@
       if (aims && t < me.block) return false;
       if (aims && gap > (e.go === 'ride' ? Math.min(range, e.travel / 2) : range)) return false; // 乗る技は、近づかれてから使って通りぬける
       if (e.wall && !aims) return near && t >= foe.block && foe.next <= t + 2 * DUEL.step; // 相手が攻撃してくる直前に出す
-      return e.power || e.grant || (returns(me, e) && t >= foe.safe) || (e.control && t >= foe.stop && stops(foe, e))
-        || (e.heal && e.healWhen !== 'hit' && p.maxHp - me.hp >= (e.healRate ? p.maxHp * e.heal / 100 : e.heal) * (e.healWhen === 'second' ? e.lasts ?? RULE.lasting : 1))
+      return e.power || e.poison || e.grant || (returns(me, e) && t >= foe.safe) || (e.control && t >= foe.stop && stops(foe, e))
+        || (e.heal && e.healWhen !== 'hit' && e.healWhen !== 'start' && p.maxHp - me.hp >= (e.healRate ? p.maxHp * e.heal / 100 : e.heal) * (e.healWhen === 'second' ? e.lasts ?? RULE.lasting : 1))
         || (BOOSTS.some((k) => e[k]) && t >= (me.until[key] ?? 0)) || (e.immune && near) || ((e.shield || e.body) && !me.shield)
         || (e.revive && !me.revive) || (e.travel && !aims && near) || ([key, 'skill'].includes(p.passive.when) && near);
     };
@@ -180,7 +195,7 @@
       me.lock = end; me.busy = Math.max(end, t + DUEL.cast); me.next += me.busy - t; // 溜めと硬直のあいだは、動けない
       const land = from + (e.delay || gap / DUEL.flight);
       if (e.power) for (let i = 0, n = landed(e, Math.max(1, gap)); i < n; i++) me.shots.push({ at: land + i * s.beat, e, key, cast });
-      else if (e.control) me.shots.push({ at: land, e, key, cast });
+      else if (e.control || e.poison) me.shots.push({ at: land, e, key, cast });
       if (returns(me, e)) reflect(me, e, key, cast);
       apply(me, e, key, cast);
       if (e.back) gap = Math.max(1, gap - e.travel) + e.back;
@@ -210,6 +225,7 @@
       const lead = roll() < 0.5 ? 0 : 1; // 同じ瞬間にどちらが先に動くかは、そのつど五分五分
       for (const me of [two[lead], two[1 - lead]]) {
         act(me);
+        sting(me);
         for (let k = 0; k < me.shots.length && me.foe.hp > 0 && me.hp > 0; k++) {
           if (me.shots[k].at > t + 1e-9) continue;
           strike(me, me.shots[k]); me.shots.splice(k--, 1);

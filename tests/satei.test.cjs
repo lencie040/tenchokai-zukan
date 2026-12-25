@@ -256,6 +256,21 @@ test('壁は回りこむ時間、だんだん上がる移動速度は真ん中�
   assert.equal(Satei.readSkill('「攻」アクティブスキルを打つたび攻撃力バフを手にいれる。スタックは*1.1,*1.2,...*1.5まで。').effects.climb.stat, 'attack');
 });
 
+test('毒は秒数ぶん、壊れるフィールドは壊れるまでを引いて、開始時の回復は数えない', () => {
+  const R = Satei.RULE, n = R.time / R.cooldown.active, atk = 0.6 + 50 / 100;
+  const spray = '「霧」前方10m(扇形-横幅6m)の範囲にスプレーを噴射する。当たった敵は4秒の間、毒状態になる。';
+  near(line(chara({}, { active: spray }), 'attack', 'active'), R.poison * atk * 4 * n);
+  near(line(chara({}, { active: spray.replace('4秒', '20秒') }), 'attack', 'active'), R.poison * atk * R.time, '重ならない');
+  assert.equal(Satei.readSkill('「耐」毒状態にならない').effects.poison, undefined);
+  assert.equal(Satei.readSkill('「毒霧」前方6mに毒をまき、5秒間毎秒8ダメージを与える').effects.poison, undefined);
+  const field = '「庭」半径15mのフィールドを展開する。15秒後、フィールドは壊れるが、フィールドの中に居た敵に威力99のダメージ';
+  near(line(chara({}, { special: field }), 'attack', 'special'), 99 * atk * R.time / R.cooldown.special / 2);
+  const start = chara({}, { passive: '「癒」戦闘開始時、自身のHPを全回復する' });
+  near(line(start, 'guard', 'passive'), 0);
+  assert.deepEqual(Satei.assess(start).unread, []);
+  near(line(chara({}, { special: '「癒」自身のHPを全回復する' }), 'guard', 'special'), 500 * 1.5 * R.time / R.cooldown.special > 900 ? 900 : 500 * 1.5 * R.time / R.cooldown.special);
+});
+
 test('チャージと硬直のあいだは通常攻撃ができない', () => {
   const T = Satei.RULE.time, n = T / Satei.RULE.cooldown.special, base = line(chara({}, {}), 'attack', 'stat');
   const c = chara({}, { special: '「大砲」2秒チャージし、前方20mに威力90の弾を1つ放つ。自身は1秒間硬直する。' });

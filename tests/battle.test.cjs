@@ -157,3 +157,13 @@ test('壁は相手を止め、広いほど長い。だんだん上がる移動�
   const shooter = chara(2, { atk: 100 }, { active: '「弾」前方12mに威力60の弾を1つ放つ' });
   assert.ok(rate(chara(1, { spd: 200 }, up), shooter) > rate(chara(1, { spd: 200 }, wall(10)), shooter));
 });
+
+test('毒は1秒ごとに効き、フィールドは壊れたときに中の敵へ当たる', () => {
+  const spray = { active: '「霧」前方10mにスプレーを噴射する。当たった敵は7秒の間、毒状態になる。' }, foe = chara(2, { hp: 200, atk: 0 }), base = rate(chara(1, {}), chara(2, {}));
+  assert.ok(rate(chara(1, {}, spray), chara(2, {})) > base + 0.1);
+  const show = Battle.predict(chara(1, {}, spray), foe).replay(), poisoned = show.lines.filter((l) => l.key === 'active' && !l.miss);
+  assert.ok(poisoned.some((l) => l.hits >= 6 && l.hits <= 14 && l.damage > 0));
+  const field = { special: '「庭」半径15mのフィールドを展開する。15秒後、フィールドは壊れるが、フィールドの中に居た敵に威力99のダメージ' };
+  const burst = Battle.predict(chara(1, {}, field), foe).replay().lines.find((l) => l.key === 'special' && l.hits);
+  assert.ok(burst.at - burst.t >= 14.9 && burst.damage > 0);
+});

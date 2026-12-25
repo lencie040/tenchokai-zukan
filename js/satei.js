@@ -24,6 +24,7 @@
     barrage: 3,       // 数が書かれていない「弾幕」が1回で当たる数
     tick: 0.4,        // 「◯秒間放つ」攻撃が当たる間隔（秒）
     lasting: 9,       // 効果時間が書かれていないフィールドやバフの長さ（秒）
+    poison: 10,       // 毒が1秒ごとに与えるダメージの威力。シートに数字が無いときに使う
     wall: 5,          // 横幅が書かれていない壁の横幅（m）
     body: 2,          // 扇形に広がる弾が、1体に当たる幅（m）。ゲームの弾と体の大きさ
     dodge: 0.1,       // 移動速度が1m/秒速いごとに、攻撃をかわせる割合
@@ -85,7 +86,7 @@
     // 「1/3」「3分の1」「半分」は % に直す
     const percent = (a, b) => (Number(b) ? `${Math.round(a / b * 1e6) / 1e4}%` : '');
     const s = skill.desc.normalize('NFKC').replace(/「[^」]*」/g, '').replace(/\s+/g, '')
-      .replace(/(\d+)[/\u2044](\d+)(?![\d倍])/g, (_, a, b) => percent(a, b)).replace(/(\d+)分の(\d+)(?![\d倍])/g, (_, b, a) => percent(a, b)).replace(/半分/g, '50%');
+      .replace(/(\d+)[/\u2044](\d+)(?![\d倍])/g, (_, a, b) => percent(a, b)).replace(/(\d+)分の(\d+)(?![\d倍])/g, (_, b, a) => percent(a, b)).replace(/半分/g, '50%').replace(/全回復|全快/g, '100%回復');
     const lines = s.split(/[。\n]/).filter(Boolean);
     const e = {};
 
@@ -104,6 +105,10 @@
     const dot = find(s, '毎秒' + N + '(?:の)?ダメージ');
     if (dot) { e.power = dot; e.hits = seconds(s.replace(/毎秒/g, '')) || RULE.lasting; e.hitsWhy = '毎秒'; }
 
+    // 毒。数字が書かれていれば、上の「毎秒◯ダメージ」で読む
+    const sick = !dot && lines.find((l) => /毒(?:状態|デバフ)?(?:に(?:する|し|なる|なり|させ)|を[^。]{0,8}?(?:付与|与え|かけ|負わせ))/.test(l));
+    if (sick) e.poison = seconds(sick) ?? RULE.lasting;
+
     // 届く距離
     const reach = [...every(s, '(?:前方|周囲|半径|射程|最大)' + N + 'm'), ...every(s, N + 'm(?:先|以内)')];
     if (reach.length) e.range = Math.max(...reach);
@@ -119,7 +124,7 @@
     const heal = s.match(new RegExp(N + '(%?)(?:ずつ|ほど|だけ|ぶん|分)?(?:を)?回復'));
     if (heal && !/ダメージの\d+(?:\.\d+)?%/.test(s)) {
       e.heal = Number(heal[1]); e.healRate = heal[2] === '%';
-      e.healWhen = /毎秒/.test(s) ? 'second' // 「攻撃ヒット時、3秒の間、毎秒…」も、きっかけは when で見る
+      e.healWhen = /戦闘開始時/.test(s) ? 'start' : /毎秒/.test(s) ? 'second' // 「攻撃ヒット時、3秒の間、毎秒…」も、きっかけは when で見る
         : /(?:攻撃|スキル|弾)[^。]*?(?:ヒット|命中|当て|当た)/.test(s) ? 'hit'
           : /資源|採取|素材|撃破|倒す|倒し/.test(s) ? 'once' : 'use';
       const each = find(s, N + '秒(?:ごと|おき|毎)');
@@ -169,7 +174,8 @@
       : /(?:攻撃|弾)[^。]{0,6}?(?:ヒット|命中|当た|当て)[^。]{0,3}?(?:時|とき|たび|際|と)|攻撃(?:する|した)?(?:時|とき|たび|際)/.test(s) ? 'hit'
         : cue ? { アクティブ: 'active', スペシャル: 'special' }[cue[1]] || 'skill' : undefined;
     if (e.power) e.charge = find(s, N + '秒(?:の)?間?(?:[^。、「」0-9]+を)?(?:溜め|貯め|ため|蓄え|チャージ)') ?? undefined;
-    if (e.power) e.delay = find(s, N + '秒(?:かけて|後に?|遅れて)[^。]*?(?:落と|落ち|降|着弾|爆発)') ?? undefined; // 当たるまでの間（対戦予想で使う）
+    if (e.power) e.delay = find(s, N + '秒(?:かけて|後に?|遅れて)[^。]*?(?:落と|落ち|降|着弾|爆発|壊れ|消え)') ?? undefined; // 当たるまでの間（対戦予想で使う）
+    if (e.power && e.delay && /フィールドの?(?:中|内)/.test(s)) e.field = true; // 終わったときに中にいる敵へのダメージ
     const again = find(s, N + '%の確率で[^。]*?(?:もう一回|もう1回|再度|再び|連続で)');
     if (again) e.again = again / 100;
     const chance = again ? null : find(s, N + '%の確率');
@@ -230,7 +236,7 @@
     ['復活', (e) => e.revive], ['無敵', (e) => e.immune], ['回復', (e) => e.heal || e.drain], ['シールド', (e) => e.shield],
     ['攻撃力アップ', (e) => e.attack > 1], ['攻撃速度アップ', (e) => e.rapid > 1], ['防御力アップ', (e) => e.armor > 1], ['ダメージ軽減', (e) => e.cut], ['ダメージ返し', (e) => e.reflect],
     ['最大HPアップ', (e) => e.body > 1], ['移動速度アップ', (e) => e.speed > 1], ['スキルの再発動', (e) => e.again], ['再使用の短縮', (e) => e.faster],
-    ['突進', (e) => e.go === 'dash'], ['後方への回避', (e) => e.go === 'back' || e.back], ['乗り物', (e) => e.go === 'ride'], ['壁', (e) => e.wall],
+    ['突進', (e) => e.go === 'dash'], ['後方への回避', (e) => e.go === 'back' || e.back], ['乗り物', (e) => e.go === 'ride'], ['壁', (e) => e.wall], ['毒', (e) => e.poison],
   ];
   // そのキャラが持つ能力と属性 → [{ name, from, scale }]。同じものは1回だけ
   function traits(c) {
@@ -315,12 +321,19 @@
     for (const { key } of SLOTS) {
       const e = fx(key);
       if (!e.power) continue;
-      const n = Math.min(count(key), T / (e.stream || 1e-9)); // 長く放つ攻撃は、合わせて30秒ぶんまで
+      const n = Math.min(count(key) * (e.field ? Math.max(0, 1 - e.delay / T) : 1), T / (e.stream || 1e-9)); // 終わりぎわに出したフィールドは、時間内に壊れない。 長く放つ攻撃は、合わせて30秒ぶんまで
       const each = landed(e, Math.min(RULE.foeRange, e.range || RULE.foeRange));
       const v = e.power * each * atkF * n * odds(key);
       hits += each * n; dealt += v;
       add('attack', key, title(key),
-        `威力${e.power} → ${r1(e.power * atkF)}ダメージ${e.hits > 1 ? ` × ${each}ヒット${e.fan ? `（扇形に広がる${e.hits}発のうち、${RULE.foeRange}m先の敵に当たるぶん）` : e.hitsWhy ? `（${e.hitsWhy}）` : ''}` : ''} × ${r1(n)}回`, v);
+        `威力${e.power} → ${r1(e.power * atkF)}ダメージ${e.hits > 1 ? ` × ${each}ヒット${e.fan ? `（扇形に広がる${e.hits}発のうち、${RULE.foeRange}m先の敵に当たるぶん）` : e.hitsWhy ? `（${e.hitsWhy}）` : ''}` : ''} × ${r1(n)}回${e.field ? `（壊れるまでの${e.delay}秒を引く）` : ''}`, v);
+    }
+    for (const { key } of SLOTS) {
+      const e = fx(key);
+      if (!e.poison) continue;
+      const sec = Math.min(T, e.poison * count(key) * odds(key)), v = RULE.poison * atkF * sec; // 続けて当たっても、時間が延びるだけ
+      dealt += v;
+      add('attack', key, title(key), `${e.poison}秒の毒 → 毎秒${r1(RULE.poison * atkF)}ダメージを、${T}秒のうち${r1(sec)}秒`, v);
     }
 
     // ---- 耐久 ----
@@ -348,7 +361,7 @@
     const firm = `かたさ${r2(solid)}倍${solid > tough ? '（守りの強化こみ）' : ''}`;
     for (const { key } of SLOTS) {
       const e = fx(key), n = count(key);
-      if (e.heal) {
+      if (e.heal && e.healWhen !== 'start') { // はじめは満タンなので、開始時の回復は効かない
         const one = e.healRate ? maxHp * e.heal / 100 : e.heal;
         const times = e.healWhen === 'hit' ? hits : e.healWhen === 'once' ? 1
           : e.healWhen === 'second' ? T * share(key)
@@ -393,7 +406,7 @@
           Math.min(RULE.dodgeMax, (e.speed - 1) * speed * RULE.dodge) * share(key) * foeTotal);
       }
     }
-    const longest = SLOTS.map(({ key }) => ({ key, range: (fx(key).power || fx(key).control) ? fx(key).range || 0 : 0 }))
+    const longest = SLOTS.map(({ key }) => ({ key, range: (fx(key).power || fx(key).control || fx(key).poison) ? fx(key).range || 0 : 0 }))
       .reduce((a, b) => (b.range > a.range ? b : a), { range: 0 });
     if (longest.range > RULE.foeRange) {
       const lead = Math.min(T, (longest.range - RULE.foeRange) / RULE.foeSpeed);

@@ -64,7 +64,7 @@
   let list = [], raw = '', crowd = null, places = {}, average = {}, statMax = 200, dataAt = null, first = true;
   const bouts = new Map(); // 計算ずみの対戦予想
   const state = {
-    q: '', els: new Set(), ranks: new Set(), home: '', sort: 'no', flip: false, group: 'auto',
+    q: '', els: new Set(), ranks: new Set(), home: '', aura: '', sort: 'no', flip: false, group: 'auto',
     view: store.get('view') || 'stand', size: store.get('size') || 'auto', metric: 'total', open: false, more: 0,
   };
 
@@ -91,11 +91,11 @@
     bouts.clear();
   }
 
-  const inScope = (c) => (!state.els.size || kinds(c).some((e) => state.els.has(e)))
+  const inScope = (c) => (!state.els.size || c.elements.some((e) => state.els.has(e))) && (!state.aura || c.aura === state.aura)
     && (!state.ranks.size || state.ranks.has(c.rank)) && (!state.home || homeKey(c) === state.home);
   const hits = (c) => !state.q || c.find.includes(plain(state.q));
   const homeKey = (c) => [c.galaxy, c.system, c.planet, c.country].join('/');
-  const filtering = () => state.q || state.els.size || state.ranks.size || state.home;
+  const filtering = () => state.q || state.els.size || state.ranks.size || state.home || state.aura;
 
   function sorted(items) {
     const m = metricOf(state.sort);
@@ -187,8 +187,9 @@
 
     const toggle = (set, v) => () => { set.has(v) ? set.delete(v) : set.add(v); redraw(); };
     const count = (fn) => list.filter(fn).length;
-    const els = order(ELEMENT_ORDER, new Set(list.flatMap(kinds)));
+    const els = order(ELEMENT_ORDER, new Set(list.flatMap((c) => c.elements)));
     const ranks = order(RANKS, new Set(list.map((c) => c.rank).filter(Boolean)));
+    const auras = order(ELEMENT_ORDER, new Set(list.map((c) => c.aura).filter(Boolean)));
     const homes = new Map();
     for (const c of list) {
       const land = [c.galaxy, c.system, c.planet].filter(Boolean).join(' › ');
@@ -198,18 +199,19 @@
     }
     const filters = h('div', { class: 'filters', id: 'filters' },
       h('div', { class: 'chips', role: 'group', 'aria-label': '属性' }, h('span', { class: 'lead' }, '属性'),
-        els.map((e) => h('button', { type: 'button', class: 'chip', 'data-el': e, onclick: toggle(state.els, e) }, elementIcon(e), e, h('small', {}, count((c) => kinds(c).includes(e)))))),
+        els.map((e) => h('button', { type: 'button', class: 'chip', 'data-el': e, onclick: toggle(state.els, e) }, elementIcon(e), e, h('small', {}, count((c) => c.elements.includes(e)))))),
       h('div', { class: 'chips', role: 'group', 'aria-label': 'ランク' }, h('span', { class: 'lead' }, 'ランク'),
         ranks.map((r) => h('button', { type: 'button', class: 'chip', 'data-rank': r, onclick: toggle(state.ranks, r) }, r, h('small', {}, count((c) => c.rank === r))))),
-      pick('出身', state.home, [['', 'すべての国'], ...[...homes].map(([land, cs]) => ({
+      h('div', { class: 'picks' }, pick('出身', state.home, [['', 'すべての国'], ...[...homes].map(([land, cs]) => ({
         name: land, items: [...cs].map(([key, country]) => [key, `${country}（${count((c) => homeKey(c) === key)}）`]),
       }))], (v) => { state.home = v; }),
-      page === 'shelf' && pick('見出し', groupNow(), [['none', 'なし'], ['month', '登場した月'], ['home', '国'], ['element', '属性'], ['rank', 'ランク']], (v) => { state.group = v; }),
+      auras.length > 0 && pick('特殊属性', state.aura, [['', 'すべて'], ...auras.map((a) => [a, `${a}（${count((c) => c.aura === a)}）`])], (v) => { state.aura = v; }),
+      page === 'shelf' && pick('見出し', groupNow(), [['none', 'なし'], ['month', '登場した月'], ['home', '国'], ['element', '属性'], ['rank', 'ランク']], (v) => { state.group = v; })),
     );
     box.append(row, filters);
 
     box.update = () => {
-      const n = state.els.size + state.ranks.size + (state.home ? 1 : 0);
+      const n = state.els.size + state.ranks.size + (state.home ? 1 : 0) + (state.aura ? 1 : 0);
       opener.textContent = n ? `しぼりこみ（${n}）` : 'しぼりこみ';
       opener.setAttribute('aria-expanded', state.open);
       box.classList.toggle('open', state.open);
@@ -220,12 +222,12 @@
       press('[data-size]', 'size', (v) => sizeNow() === v);
       box.classList.toggle('is-table', state.view === 'table');
       if (document.activeElement !== search) search.value = state.q;
-      const value = { ならび: state.sort === 'rank' ? 'no' : state.sort, 出身: state.home, 見出し: groupNow() };
+      const value = { ならび: state.sort === 'rank' ? 'no' : state.sort, 出身: state.home, 特殊属性: state.aura, 見出し: groupNow() };
       box.querySelectorAll('select').forEach((s) => { s.value = value[s.getAttribute('aria-label')]; });
     };
     return box;
   }
-  const clear = () => { state.q = ''; state.els.clear(); state.ranks.clear(); state.home = ''; state.more = 0; draw(); };
+  const clear = () => { state.q = ''; state.els.clear(); state.ranks.clear(); state.home = ''; state.aura = ''; state.more = 0; draw(); };
   const nobody = () => h('div', { class: 'nobody' }, h('p', {}, 'あてはまるキャラがいません。'), h('button', { type: 'button', class: 'btn', onclick: clear }, '条件をぜんぶはずす'));
   function counter(n) {
     return h('p', { class: 'count', role: 'status' },
@@ -444,7 +446,7 @@
           h('span', { class: 'place' + (value > 0 && place <= 3 ? ' top' : '') }, h('b', {}, value > 0 ? place : '—'), value > 0 && h('span', { class: 'sr' }, '位')),
           h('span', { class: 'mini' }, art(c, 'thumb')),
           h('span', { class: 'rname' }, h('span', { class: 'ttl' }, c.title), h('strong', {}, c.name, rankTag(c.rank)),
-            (state.els.size || state.ranks.size || state.home) && value > 0 && h('small', {}, `全体では${whole}位`)),
+            (state.els.size || state.ranks.size || state.home || state.aura) && value > 0 && h('small', {}, `全体では${whole}位`)),
           m.sheet ? h('span', { class: 'parts', 'aria-hidden': 'true' }, h('i', { class: 'p-sheet', style: { width: value / max * 100 + '%' } })) : bar(c, max, m.key === 'total' ? null : m.key),
           h('span', { class: 'score' }, fmt(value)),
           m.key === 'total' && h('span', { class: 'sr' }, '内訳は' + PARTS.map((p) => `${p.name}${c.a.parts[p.key]}`).join('、'))));
@@ -591,6 +593,7 @@
     const e = Satei.readSkill(me.skills[line.key]).effects, out = [];
     if (line.shots) out.push(line.hits ? (line.damage < 1 ? '防がれた' : `${fmt(Math.round(line.damage))}ダメージ`) + (line.shots > 1 ? `（${line.shots}発中${line.hits}発）` : '') : 'はずれ');
     if (e.reflect && line.hits) out.push(line.damage < 1 ? '防がれた' : `${fmt(Math.round(line.damage))}ダメージを返した`);
+    if (e.poison && !line.shots) out.push(line.miss ? 'はずれ' : `${e.poison}秒の毒${line.damage >= 1 ? `で${fmt(Math.round(line.damage))}ダメージ` : ''}`);
     if (e.control) { if (line.stop) out.push(`${e.controlSec}秒の${e.controlName}`); else if (!line.shots) out.push('はずれ'); }
     if (line.wall) out.push(`壁で相手を${line.wall.toFixed(1)}秒止めた`);
     if (line.heal >= 1) out.push(`HP${fmt(Math.round(line.heal))}回復`);
@@ -708,6 +711,8 @@
             ['扇形の弾幕', '近いほどたくさん当たる。半分くらい当たる近さになってから使う'],
             ['ダメージ返し', `受けたダメージを、属性や防御力に関係なくそのまま返す。通常攻撃は射程${D.reach}mの攻撃とみなす。倒された一撃は返せない`],
             ['壁', '相手は、横幅の半分だけ横へ動いて回りこむまで、近づけず攻撃もできない。自分の攻撃は通る。触れたときのダメージは、書かれていなければ無し'],
+            ['毒', `1秒ごとに威力${RULE.poison}のダメージ。防御力と属性の相性は効くが、「攻撃を受けた時」のスキルは出ない`],
+            ['フィールド', '壊れたときに中にいれば、かならず当たる。相手は外へ逃げず、戦いつづけるとする'],
             ['重なる強化', '使うたびに1段階上がる。書かれた秒数のあいだ使わないと、1段階下がる'],
             ['復活', '「戦闘開始時」の復活予約は1戦に1回'],
             ['スキル', `はじめからぜんぶ使える。使い直せるまで、アクティブは${RULE.cooldown.active}秒、スペシャルは${RULE.cooldown.special}秒（知能が高いほど早い）`],
@@ -753,6 +758,9 @@
         ['扇形の弾幕', `「扇形-横幅◯m」に広がる弾は、${RULE.foeRange}m先の敵に当たる数だけ。1体の幅は${RULE.body}mとする`],
         ['ダメージ返し', `受けたダメージと同じ量を火力に入れる。返せるのは、${RULE.time}秒か、倒れるまでに受けるぶんまで。通常攻撃も射程${RULE.foeRange}mの攻撃として返せる`],
         ['壁', `敵が横幅の半分だけ横へ動いて回りこむ時間（毎秒${RULE.foeSpeed}m）を、攻撃されない時間として妨害に入れる。触れたときのダメージは、書かれていなければ数えない`],
+        ['毒', `1秒ごとに威力${RULE.poison}のダメージ。もう一度当たると、時間だけが延びる。「毎秒◯ダメージ」と書かれていれば、そちらを使う`],
+        ['フィールド', '「◯秒後に壊れ、中にいた敵にダメージ」は、壊れるまでの時間を引いて数える'],
+        ['開始時の回復', '1対1では満タンから始まるので、数えない'],
         ['重なる強化', '「*1.1,*1.2,...*1.5」のように重なる効果は、いちばん下と上の真ん中（1.3倍）で計算する'],
         ['特殊属性', '「備考」に書かれた効果を読む。相性の倍率には関係しない。「戦闘開始時」の効果は1戦に1回'],
         ['チャージ・硬直', 'そのあいだは通常攻撃ができない'],
