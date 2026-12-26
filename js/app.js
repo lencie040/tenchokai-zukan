@@ -545,27 +545,21 @@
   }
 
   // ---- カード画像 ----
-  async function showCard(c) {
-    const holder = h('div', { class: 'print', role: 'status' }, h('p', {}, 'カードを作っています…')), acts = h('div', { class: 'acts' });
-    const box = h('dialog', { class: 'picker carding', 'aria-label': `${c.call}のカード画像`, onclick: (e) => { if (e.target === box) box.close(); }, onclose: () => { box.remove(); URL.revokeObjectURL(url); } },
-      h('div', { class: 'picker-head' }, h('h2', {}, 'カード画像'), h('button', { class: 'link', type: 'button', onclick: () => box.close() }, 'とじる')), holder, acts);
+  // 画像を1枚作って、保存・コピー・送るボタンといっしょに出す
+  async function showPicture({ title, label = title, wait = '写真を用意しています…', name, alt, make }) {
+    const holder = h('div', { class: 'print', role: 'status' }, h('p', {}, wait)), acts = h('div', { class: 'acts' });
+    const box = h('dialog', { class: 'picker carding', 'aria-label': label, onclick: (e) => { if (e.target === box) box.close(); }, onclose: () => { box.remove(); URL.revokeObjectURL(url); } },
+      h('div', { class: 'picker-head' }, h('h2', {}, title), h('button', { class: 'link', type: 'button', onclick: () => box.close() }, 'とじる')), holder, acts);
     let url = '';
     document.body.append(box); box.showModal();
     try {
-      const canvas = await Card.draw({
-        no: c.no, title: c.title, name: c.name, rank: c.rank, cost: c.costText,
-        elements: kinds(c).map((name) => { const e = elementOf(name); return { name, base: e.base, deep: e.deep, icon: e.icon && `images/el/${e.icon}.svg` }; }),
-        total: c.a ? c.a.total : null, place: places.total.get(c.id), count: places.total.size,
-        stats: STATS.map(([k, name]) => [name, c.stats[k]]),
-        skills: SLOTS.map(({ key, name }) => { const s = splitSkill(c.skills[key]); return s && { slot: name, name: s.name && `「${s.name}」`, desc: s.desc }; }).filter(Boolean),
-        art: artTries(c), date: new Date().toLocaleDateString('ja-JP'),
-      });
+      const canvas = await make();
       const blob = await new Promise((done, fail) => canvas.toBlob((b) => (b ? done(b) : fail(new Error('画像にできません'))), 'image/png'));
       if (!box.open) return; // 作っているあいだに閉じた
       url = URL.createObjectURL(blob);
-      const name = `${c.no}_${c.full.replace(/[\\/:*?"<>|\s]+/g, '_')}.png`, file = new File([blob], name, { type: 'image/png' });
+      const file = new File([blob], name, { type: 'image/png' });
       const say = (b, text) => { const old = b.textContent; b.textContent = text; setTimeout(() => { b.textContent = old; }, 2500); };
-      holder.replaceChildren(h('img', { src: url, width: canvas.width, height: canvas.height, alt: `${c.full}のカード。ランク${c.rank}${c.a ? `、査定値${fmt(c.a.total)}` : ''}` }));
+      holder.replaceChildren(h('img', { src: url, width: canvas.width, height: canvas.height, alt }));
       acts.append(...[
         h('a', { class: 'btn', href: url, download: name }, '保存する'),
         window.ClipboardItem && navigator.clipboard?.write && h('button', { class: 'btn line', type: 'button', onclick: async (e) => {
@@ -575,9 +569,20 @@
         navigator.canShare?.({ files: [file] }) && h('button', { class: 'btn line', type: 'button', onclick: () => navigator.share({ files: [file] }).catch(() => { /* やめたとき */ }) }, '送る'),
       ].filter(Boolean));
     } catch {
-      holder.replaceChildren(h('p', {}, 'カードを作れませんでした。通信を確かめて、もう一度ためしてください。'));
+      holder.replaceChildren(h('p', {}, '画像を作れませんでした。通信を確かめて、もう一度ためしてください。'));
     }
   }
+  const showCard = (c) => showPicture({
+    title: 'カード画像', label: `${c.call}のカード画像`, wait: 'カードを作っています…', name: `${c.no}_${c.full.replace(/[\\/:*?"<>|\s]+/g, '_')}.png`, alt: `${c.full}のカード。ランク${c.rank}${c.a ? `、査定値${fmt(c.a.total)}` : ''}`,
+    make: () => Card.draw({
+      no: c.no, title: c.title, name: c.name, rank: c.rank, cost: c.costText,
+      elements: kinds(c).map((name) => { const e = elementOf(name); return { name, base: e.base, deep: e.deep, icon: e.icon && `images/el/${e.icon}.svg` }; }),
+      total: c.a ? c.a.total : null, place: places.total.get(c.id), count: places.total.size,
+      stats: STATS.map(([k, name]) => [name, c.stats[k]]),
+      skills: SLOTS.map(({ key, name }) => { const s = splitSkill(c.skills[key]); return s && { slot: name, name: s.name && `「${s.name}」`, desc: s.desc }; }).filter(Boolean),
+      art: artTries(c), date: new Date().toLocaleDateString('ja-JP'),
+    }),
+  });
 
   const chartText = () => Object.entries(Satei.CHART).map(([from, to]) => `${from}→${to.join('・')}`).join('、');
 
@@ -955,7 +960,7 @@
       main.replaceChildren(el);
       document.title = `${title} | 天鳥界キャラクター図鑑`;
     } else if (page === 'museum') {
-      const { el, title, open } = MuseumView.page({ h, art, artTries, tint, elementOf, elementIcon, store, calm, toast, visit, refresh: route, moved: () => { current = location.hash; }, list: () => list }, sub);
+      const { el, title, open } = MuseumView.page({ h, art, artTries, tint, elementOf, elementIcon, store, calm, toast, visit, picture: showPicture, refresh: route, moved: () => { current = location.hash; }, list: () => list }, sub);
       main.replaceChildren(el);
       document.title = `${title} | 天鳥界キャラクター図鑑`;
       open?.();

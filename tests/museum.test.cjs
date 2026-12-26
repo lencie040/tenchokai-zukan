@@ -42,8 +42,8 @@ test('作品どうしも島どうしも重ならず、出入り口をふさが�
 
 test('入口からすべての作品の前まで、床の上だけを歩いて行ける', () => {
   for (const n of [1, 14, 90]) {
-    const p = Museum.plan(crowd(n), { best: crowd(3) }), start = { x: p.halls[0].x, z: p.halls[0].z };
-    for (const w of [...p.halls[0].works, ...p.works]) {
+    const p = Museum.plan(crowd(n), { best: crowd(3) }), start = { x: Math.cos(p.halls[0].entry) * 17.5, z: Math.sin(p.halls[0].entry) * 17.5 };
+    for (const w of p.works) {
       const h = p.halls[w.hall], pts = Museum.path(p, start, { x: h.x + (w.x - h.x) * 0.4, z: h.z + (w.z - h.z) * 0.4 });
       let old = null;
       for (let i = 1; i < pts.length; i++) for (let t = 0; t <= 1; t += 0.05) {
@@ -67,4 +67,16 @@ test('床の外と台の上には立てない', () => {
   assert.equal(Museum.floor(p, 9999, 0), null);
   assert.equal(Museum.floor(p, w.x, w.z), null);
   assert.equal(Museum.floor(p, p.halls[1].x, p.halls[1].z), p.halls[1].y);
+});
+
+test('広場では、施設も像もふさがらず、どこからどこへでも、よけて歩いて行ける', () => {
+  const p = Museum.plan(crowd(14), { best: crowd(3) }), home = p.halls[0];
+  const goals = [...home.spots.map((s) => ({ key: s.key, x: s.x + s.fx * s.look, z: s.z + s.fz * s.look })), ...home.spots.filter((s) => s.seat).map((s) => ({ key: '席', x: s.seat.x + s.fx * 1.9, z: s.seat.z + s.fz * 1.9 })),
+    ...home.works.map((w) => { const d = w.place === 1 ? 7 : 5; return { key: `${w.place}位`, x: w.x - Math.cos(w.a) * d, z: w.z - Math.sin(w.a) * d }; }),
+    { key: '入口', x: Math.cos(home.entry) * 17.5, z: Math.sin(home.entry) * 17.5 }, { key: '橋', x: Math.cos(home.exit) * 17.5, z: Math.sin(home.exit) * 17.5 }];
+  for (const a of goals) for (const b of goals) {
+    const pts = Museum.path(p, a, b);
+    for (let i = 1; i < pts.length; i++) for (let t = 0; t <= 1; t += 0.04) assert.notEqual(Museum.floor(p, pts[i - 1].x + (pts[i].x - pts[i - 1].x) * t, pts[i - 1].z + (pts[i].z - pts[i - 1].z) * t), null, `${a.key}→${b.key}`);
+    assert.ok(Museum.length(pts) < far(a, b) * 1.75 + 3, `${a.key}→${b.key} 遠まわり`);
+  }
 });
