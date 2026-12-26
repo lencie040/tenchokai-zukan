@@ -538,7 +538,7 @@
       h('p', { class: 'note' }, `かわした1秒・止めた1秒は${RULE.foe}ダメージと数えます。`, a.haste > 1.005 && `知能${c.stats.int}なので、スキルは${Math.round(a.haste * 100) / 100}倍の速さで使えます。`, 'くわしい決まりは', h('a', { href: '#satei' }, '査定のしくみ'), 'へ。'));
 
     return h('article', { class: 'chara', style: tint(c) },
-      h('div', { class: 'left' }, h('a', { class: 'back', href: from.hash || '#' }, `← ${{ '#ranking': 'ランキング', '#battle': '対戦予想', '#gaps': '空き枠さがし' }[from.hash.split('-')[0]] || '図鑑'}へもどる`), stage,
+      h('div', { class: 'left' }, h('a', { class: 'back', href: from.hash || '#' }, `← ${{ '#ranking': 'ランキング', '#battle': '対戦予想', '#gaps': '空き枠さがし', '#island': '浮島防衛' }[from.hash.split('-')[0]] || '図鑑'}へもどる`), stage,
         h('nav', { class: 'pager', 'aria-label': '前後のキャラ' }, side(line[at - 1], 'prev', '←'), side(line[at + 1], 'next', '→'))),
       h('div', { class: 'panel sheet' }, intro, seal || [h('p', { class: 'note' }, 'ステータスの数値がそろうと、査定が表示されます。'), h('p', { class: 'acts' }, print)], stats, skills, sheet));
   }
@@ -929,11 +929,12 @@
     if (hash === 'main') { main.focus(); return; }
     const c = /^\d+$/.test(hash) && list.find((x) => x.id === Number(hash));
     const [name, sub, other] = hash.split('-');
-    page = c ? 'chara' : { ranking: 'ranking', battle: 'battle', satei: 'about', gaps: 'gaps' }[name] || 'shelf';
+    page = c ? 'chara' : { ranking: 'ranking', battle: 'battle', satei: 'about', gaps: 'gaps', island: 'island' }[name] || 'shelf';
     if (page === 'ranking') state.metric = metricOf(sub) ? sub : 'total';
     tools = body = null;
     $('dialog')?.close(); // キャラを選ぶ窓を開いたまま「戻る」を押したとき
     untip();
+    IslandView.leave();
     document.body.dataset.page = page;
     document.querySelectorAll('.bar nav a').forEach((a) => (a.dataset.page === page ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
     if (page === 'chara') {
@@ -948,6 +949,10 @@
     } else if (page === 'gaps') {
       main.replaceChildren(gaps());
       document.title = '空き枠さがし | 天鳥界キャラクター図鑑';
+    } else if (page === 'island') {
+      const { el, title } = IslandView.page({ h, art, tint, elementOf, elementIcon, store, calm, toast, visit, refresh: route, list: () => list }, sub);
+      main.replaceChildren(el);
+      document.title = `${title} | 天鳥界キャラクター図鑑`;
     } else if (page === 'about') {
       main.replaceChildren(about());
       document.title = '査定のしくみ | 天鳥界キャラクター図鑑';
@@ -1062,6 +1067,7 @@
     const before = new Set(list.map((c) => c.id));
     use(csv);
     const added = list.filter((c) => !before.has(c.id));
+    if (IslandView.busy()) return; // 戦っているあいだは画面を作り直さない。戦いが終わると新しい数値になる
     const y = scrollY;
     if (body && document.activeElement?.type === 'search') draw(); else route(); // 文字を打っているあいだは、入力らんを作り直さない
     scrollTo(0, y);
