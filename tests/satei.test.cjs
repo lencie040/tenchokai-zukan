@@ -52,6 +52,12 @@ test('フィレイシェーのスキル文を正しく読む', () => {
   has('「わたしが世界を守るの！」半径25mの大きなチョコの隕石を自身から30m先に5秒かけて落とす。当たった敵は威力99のダメージ', { power: 99, hits: 1, range: 30, delay: 5, charge: undefined, travel: undefined });
 });
 
+test('シェリアのスキル文を正しく読む', () => {
+  has('「貫く光」1秒間光の力を貯め、自身から17m先までに威力50の光のビームを放つ。', { power: 50, hits: 1, range: 17, charge: 1, stream: undefined });
+  has('「ディバインセレスティア」戦闘開始時、自身にシールド(HP50)を付与する。', { shield: 50, heal: undefined, body: undefined, when: undefined });
+  has('「成敗」1.5秒光の力を貯め、自身から18m先に威力99の半径10mの光の隕石を落とす。', { power: 99, hits: 1, range: 18, charge: 1.5, delay: undefined });
+});
+
 test('属性の別の書き方は、ゲームと同じ名前にそろえる', () => {
   const [c] = Sheet.toCharacters('キャラID,キャラ名,属性1,属性2\n1,テスト,炎,雷');
   assert.deepEqual(c.elements, ['火', '電']);
