@@ -49,9 +49,12 @@
   const auras = (notes) => new Map(notes.flatMap((v) => [...v.matchAll(/特殊属性\s*「([^」]+)」\s*[：:]\s*([\s\S]*?)(?=特殊属性\s*「|$)/g)].map((m) => [m[1].trim(), m[2].trim()])));
 
   function toCharacters(csv) {
-    const [head, ...rows] = parseCSV(csv);
+    const [head, ...all] = parseCSV(csv);
     if (!head || !head.some((h) => h.trim() === 'キャラ名')) throw new Error('「キャラ名」の列が見つかりません');
     const at = Object.fromEntries(head.map((h, i) => [h.trim(), i]));
+    // まだ出さないキャラ（登場日が「未定」か、IDが「???」）の行は、無いものとして読む
+    const later = (row) => /未定/.test(row[at['登場日']] ?? '') || /[?？]/.test(row[at['キャラID']] ?? '');
+    const rows = all.filter((row) => !later(row));
     const seen = new Set(), effect = auras(rows.map((row) => row[at['備考']] ?? ''));
     return rows.map((row) => {
       const get = (name) => (at[name] === undefined ? '' : (row[at[name]] ?? '').trim());

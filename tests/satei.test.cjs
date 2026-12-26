@@ -292,6 +292,12 @@ test('同点は同じ順位になる', () => {
   assert.deepEqual(r.map((x) => [x.item.id, x.place]), [[2, 1], [1, 2], [3, 2], [4, 4]]);
 });
 
+test('登場日が未定か、IDが「???」のキャラは、まだ無いものとして読む', () => {
+  const out = Sheet.toCharacters('キャラID,キャラ名,登場日,特殊属性,備考\n1,甲,2026/12/24,聖夜,特殊属性「聖夜」：回復する\n2,乙,(未定),聖夜,特殊属性「聖夜」：ひみつ\n???,丙,2027/1/1,-,\n？？？,丁,,-,\n5,戊,,-,');
+  assert.deepEqual(out.map((c) => c.full), ['甲', '戊']); // 登場日が空なだけのキャラは出す
+  assert.equal(out[0].skills.aura, '「聖夜」回復する');
+});
+
 test('シートの列を並べ替えても、余分な行があっても読める', () => {
   const out = Sheet.toCharacters('メモ,キャラ名,キャラID,体力,属性1,属性2\r\n"a,""b""\nc",朝焼けの騎士　テスト,12,80,火,-\r\n,,,,,\r\n,IDなし,,1,,');
   assert.equal(out.length, 1);
