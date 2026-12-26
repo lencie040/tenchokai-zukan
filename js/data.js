@@ -76,6 +76,7 @@
         world: get('世界線'), galaxy: get('銀河'), system: get('星系'), planet: get('惑星'), country: get('国'),
         stats, sum: filled ? Object.values(stats).reduce((a, b) => a + b, 0) : null,
         elements: [get('属性1'), get('属性2')].map(element).filter((v, i, a) => !blank(v) && a.indexOf(v) === i),
+        about: get('キャラ説明'),
         aura, // 特殊属性。相性には関係せず、効果だけを持つ
         skills: {
           active: get('アクティブスキル'), passive: get('パッシブスキル'),

@@ -220,5 +220,5 @@
     return canvas;
   }
 
-  window.Card = { draw, SIZE };
+  window.Card = { draw, wrap, SIZE };
 })();

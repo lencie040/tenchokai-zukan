@@ -79,7 +79,7 @@
       c.call = c.twin ? c.full : c.name; // 文の中での呼び名
       c.edge = edges.get(c.id);
       c.a = assess(c, c.edge, crowd);
-      c.find = plain([c.no, c.full, c.titleKana, c.kana, c.rank, c.galaxy, c.system, c.planet, c.country, ...kinds(c), ...Object.values(c.skills)].join(' '));
+      c.find = plain([c.no, c.full, c.titleKana, c.kana, c.rank, c.galaxy, c.system, c.planet, c.country, c.about, ...kinds(c), ...Object.values(c.skills)].join(' '));
     }
     places = {}; average = {};
     for (const m of METRICS) {
@@ -492,6 +492,7 @@
       h('h1', {}, c.title && h('span', {}, c.title), c.name),
       (c.titleKana || c.kana) && h('p', { class: 'kana' }, `${c.titleKana} ${c.kana}`.trim()),
       h('p', { class: 'els' }, elementChips(c)),
+      c.about && h('p', { class: 'lore' }, c.about),
       h('dl', { class: 'facts' },
         home.length > 0 && [h('dt', {}, '出身'), h('dd', {}, home.join(' › '))],
         c.date && [h('dt', {}, '登場日'), h('dd', {}, ymd(c.date))],
@@ -506,7 +507,7 @@
           h('b', {}, fmt(a.parts[p.key])), h('small', {}, a.parts[p.key] ? `${place(p.key)}位` : '—'));
       })),
       h('p', { class: 'acts' }, list.filter((x) => x.a).length > 1 && h('a', { class: 'btn', href: '#battle-' + c.no }, 'このキャラで対戦予想'),
-        print));
+        h('a', { class: 'btn line', href: '#museum-' + c.no }, 'ミュージアムで見る'), print));
 
     const stats = h('section', { class: 'block' }, h('h2', {}, 'ステータス', w && h('small', {}, '右端は査定への効き')),
       h('ul', { class: 'stats' }, STATS.map(([k, name]) => {
@@ -538,7 +539,7 @@
       h('p', { class: 'note' }, `かわした1秒・止めた1秒は${RULE.foe}ダメージと数えます。`, a.haste > 1.005 && `知能${c.stats.int}なので、スキルは${Math.round(a.haste * 100) / 100}倍の速さで使えます。`, 'くわしい決まりは', h('a', { href: '#satei' }, '査定のしくみ'), 'へ。'));
 
     return h('article', { class: 'chara', style: tint(c) },
-      h('div', { class: 'left' }, h('a', { class: 'back', href: from.hash || '#' }, `← ${{ '#ranking': 'ランキング', '#battle': '対戦予想', '#gaps': '空き枠さがし', '#island': '浮島防衛' }[from.hash.split('-')[0]] || '図鑑'}へもどる`), stage,
+      h('div', { class: 'left' }, h('a', { class: 'back', href: from.hash || '#' }, `← ${{ '#ranking': 'ランキング', '#battle': '対戦予想', '#gaps': '空き枠さがし', '#island': '浮島防衛', '#museum': 'ミュージアム' }[from.hash.split('-')[0]] || '図鑑'}へもどる`), stage,
         h('nav', { class: 'pager', 'aria-label': '前後のキャラ' }, side(line[at - 1], 'prev', '←'), side(line[at + 1], 'next', '→'))),
       h('div', { class: 'panel sheet' }, intro, seal || [h('p', { class: 'note' }, 'ステータスの数値がそろうと、査定が表示されます。'), h('p', { class: 'acts' }, print)], stats, skills, sheet));
   }
@@ -929,12 +930,12 @@
     if (hash === 'main') { main.focus(); return; }
     const c = /^\d+$/.test(hash) && list.find((x) => x.id === Number(hash));
     const [name, sub, other] = hash.split('-');
-    page = c ? 'chara' : { ranking: 'ranking', battle: 'battle', satei: 'about', gaps: 'gaps', island: 'island' }[name] || 'shelf';
+    page = c ? 'chara' : { ranking: 'ranking', battle: 'battle', satei: 'about', gaps: 'gaps', island: 'island', museum: 'museum' }[name] || 'shelf';
     if (page === 'ranking') state.metric = metricOf(sub) ? sub : 'total';
     tools = body = null;
     $('dialog')?.close(); // キャラを選ぶ窓を開いたまま「戻る」を押したとき
     untip();
-    IslandView.leave();
+    IslandView.leave(); MuseumView.leave();
     document.body.dataset.page = page;
     document.querySelectorAll('.bar nav a').forEach((a) => (a.dataset.page === page ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
     if (page === 'chara') {
@@ -953,6 +954,11 @@
       const { el, title } = IslandView.page({ h, art, tint, elementOf, elementIcon, store, calm, toast, visit, refresh: route, list: () => list }, sub);
       main.replaceChildren(el);
       document.title = `${title} | 天鳥界キャラクター図鑑`;
+    } else if (page === 'museum') {
+      const { el, title, open } = MuseumView.page({ h, art, artTries, tint, elementOf, elementIcon, store, calm, toast, visit, refresh: route, moved: () => { current = location.hash; }, list: () => list }, sub);
+      main.replaceChildren(el);
+      document.title = `${title} | 天鳥界キャラクター図鑑`;
+      open?.();
     } else if (page === 'about') {
       main.replaceChildren(about());
       document.title = '査定のしくみ | 天鳥界キャラクター図鑑';
@@ -1067,6 +1073,7 @@
     const before = new Set(list.map((c) => c.id));
     use(csv);
     const added = list.filter((c) => !before.has(c.id));
+    if (MuseumView.busy()) { MuseumView.rebuild(); return; }
     if (IslandView.busy()) return; // 戦っているあいだは画面を作り直さない。戦いが終わると新しい数値になる
     const y = scrollY;
     if (body && document.activeElement?.type === 'search') draw(); else route(); // 文字を打っているあいだは、入力らんを作り直さない
