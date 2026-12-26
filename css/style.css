@@ -76,6 +76,8 @@ input::placeholder { color: #776da2; opacity: 1; }
 .link { padding: 4px 0; border: 0; background: none; text-decoration: underline; text-underline-offset: 3px; }
 .btn { display: inline-block; padding: 9px 22px; border: 0; border-radius: 99px; background: var(--night); color: #fff; font-weight: 800; text-decoration: none; }
 .btn:hover { background: #57529f; }
+.btn.line { background: var(--cloud); color: var(--night); box-shadow: inset 0 0 0 2px var(--night); } .btn.line:hover { background: var(--mist); }
+.acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 10px; }
 .nobody { padding: 72px var(--edge) 120px; text-align: center; font-weight: 800; }
 .nobody p { margin-bottom: 16px; }
 
@@ -215,7 +217,7 @@ input::placeholder { color: #776da2; opacity: 1; }
 .meters { display: grid; gap: 3px; } .meters li { display: grid; grid-template-columns: 4.6em 1fr 4.2em 2.6em; gap: 8px; align-items: center; font-size: 13px; font-weight: 800; }
 .meters b, .meters small, .stats b, .stats small, .plus { text-align: right; font-variant-numeric: tabular-nums; } .meters small, .stats small { font-size: 12px; font-weight: 700; color: var(--ink-2); }
 .track { position: relative; height: 10px; border-radius: 3px 5px 5px 3px; background: #493a8a14; } .track i { display: block; height: 100%; border-radius: 0 4px 4px 0; } .track em { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); } .track em::after { content: ""; position: absolute; inset: 0 -10px; }
-.verdict .track { background: #ffffffb3; } .verdict .btn { grid-column: 1 / -1; justify-self: center; margin-top: 4px; }
+.verdict .track { background: #ffffffb3; } .verdict .acts { grid-column: 1 / -1; margin-top: 4px; }
 .block { margin-top: 30px; } .block > h2 { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 6px; border-bottom: 2px solid var(--line); font-size: 19px; font-weight: 900; } .block > h2 small { font-size: 12px; font-weight: 700; color: var(--ink-2); }
 .stats { margin-top: 10px; } .stats li { display: grid; grid-template-columns: 5em 2.4em 1fr 2.6em 4.2em; gap: 10px; align-items: center; padding: 3px 0; font-weight: 800; } .stats b { font-size: 18px; font-weight: 900; white-space: nowrap; } .stats small, .meters small, .meters b, .plus { white-space: nowrap; } .stats .track i { background: var(--deep); }
 .plus { font-size: 15px; font-weight: 900; color: var(--pink); white-space: nowrap; } .plus.soft { font-size: 12px; font-weight: 700; color: var(--ink-2); }
@@ -264,6 +266,7 @@ summary { width: fit-content; margin-top: 12px; padding: 5px 16px; border-radius
 .facing b { font-size: 16px; font-weight: 700; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; } .facing .win { font-weight: 900; color: var(--ink); } .facing b:first-child { text-align: right; } .facing b:last-child { text-align: left; } .facing i.red { margin-left: auto; border-radius: 4px 0 0 4px; }
 .battle .rules { margin-top: 10px; border-top: 0; } .battle .rules + .note { margin-top: 12px; }
 .picker { width: min(760px, 100% - 24px); max-height: min(720px, 100% - 40px); padding: 0; border: 0; border-radius: 26px; background: var(--cloud); color: var(--ink); overflow: hidden; } .picker[open] { display: flex; flex-direction: column; } .picker::backdrop { background: #2c2860b8; }
+.carding { width: min(520px, 100% - 24px); max-height: calc(100% - 24px); } .print { flex: 1 1 auto; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); place-items: center; padding: 16px 18px 4px; font-weight: 800; } .print img { width: auto; height: auto; max-width: 100%; max-height: 100%; border-radius: 4%; box-shadow: 0 10px 26px #4a357540; } .print p { padding: 60px 0; } .carding > .acts { flex: none; padding: 14px 18px 20px; }
 .picker-head { display: grid; grid-template-columns: 1fr auto; gap: 10px 16px; align-items: center; padding: 18px 22px 14px; border-bottom: 1px solid var(--line); } .picker h2 { display: flex; align-items: center; gap: 9px; font-size: 19px; font-weight: 900; } .picker input { grid-column: 1 / -1; border-color: var(--line); } .picker .link { font-weight: 800; }
 .roster { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px; align-content: start; padding: 12px 14px 20px; overflow-y: auto; overscroll-behavior: contain; } .roster a { display: flex; align-items: center; gap: 12px; padding: 7px; border-radius: 18px; font-size: 16px; font-weight: 900; line-height: 1.35; text-decoration: none; text-wrap: balance; } .roster a:hover, .roster a[aria-current] { background: var(--mist); } .roster a[aria-current] { box-shadow: inset 0 0 0 2px var(--night); } .roster small { display: block; font-size: 12px; font-weight: 700; color: var(--ink-2); } .roster .mini { width: 62px; height: 62px; }
 

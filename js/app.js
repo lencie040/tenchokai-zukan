@@ -130,8 +130,9 @@
     return mark && `images/${kind === 'thumb' ? 'thumb/' : ''}${c.no}.webp?${mark}`;
   };
   // 絵：軽い絵 → images/ のPNG → ゲームのイラスト置き場 → 「？」の順にためす
+  const artTries = (c, kind) => [light(c, kind), `images/${c.no}.png`, `${CFG.artFolder}${c.no}.png`].filter(Boolean);
   function art(c, kind, props = {}) {
-    const tries = [light(c, kind), `images/${c.no}.png`, `${CFG.artFolder}${c.no}.png`].filter(Boolean);
+    const tries = artTries(c, kind);
     const img = h('img', { class: 'art', alt: '', decoding: 'async', loading: kind === 'thumb' ? 'lazy' : false, draggable: 'false', ...props });
     img.addEventListener('error', () => {
       if (tries.length) img.src = tries.shift();
@@ -496,6 +497,7 @@
         c.date && [h('dt', {}, '登場日'), h('dd', {}, ymd(c.date))],
         c.costText && [h('dt', {}, 'コスト'), h('dd', {}, c.costText)]));
 
+    const print = h('button', { class: 'btn line', type: 'button', 'aria-haspopup': 'dialog', onclick: () => showCard(c) }, 'カード画像にする');
     const seal = a && h('section', { class: 'verdict' },
       h('div', { class: 'big' }, h('h2', {}, '査定値'), h('strong', {}, fmt(a.total)), h('p', {}, h('b', {}, `${place('total')}位`), ` / ${places.total.size}体`)),
       h('ul', { class: 'meters' }, PARTS.map((p) => {
@@ -503,7 +505,8 @@
         return h('li', {}, h('span', {}, p.name), h('span', { class: 'track' }, h('i', { class: 'p-' + p.key, style: { width: a.parts[p.key] / best * 100 + '%' } })),
           h('b', {}, fmt(a.parts[p.key])), h('small', {}, a.parts[p.key] ? `${place(p.key)}位` : '—'));
       })),
-      list.filter((x) => x.a).length > 1 && h('a', { class: 'btn', href: '#battle-' + c.no }, 'このキャラで対戦予想'));
+      h('p', { class: 'acts' }, list.filter((x) => x.a).length > 1 && h('a', { class: 'btn', href: '#battle-' + c.no }, 'このキャラで対戦予想'),
+        print));
 
     const stats = h('section', { class: 'block' }, h('h2', {}, 'ステータス', w && h('small', {}, '右端は査定への効き')),
       h('ul', { class: 'stats' }, STATS.map(([k, name]) => {
@@ -537,7 +540,42 @@
     return h('article', { class: 'chara', style: tint(c) },
       h('div', { class: 'left' }, h('a', { class: 'back', href: from.hash || '#' }, `← ${{ '#ranking': 'ランキング', '#battle': '対戦予想' }[from.hash.split('-')[0]] || '図鑑'}へもどる`), stage,
         h('nav', { class: 'pager', 'aria-label': '前後のキャラ' }, side(line[at - 1], 'prev', '←'), side(line[at + 1], 'next', '→'))),
-      h('div', { class: 'panel sheet' }, intro, seal || h('p', { class: 'note' }, 'ステータスの数値がそろうと、査定が表示されます。'), stats, skills, sheet));
+      h('div', { class: 'panel sheet' }, intro, seal || [h('p', { class: 'note' }, 'ステータスの数値がそろうと、査定が表示されます。'), h('p', { class: 'acts' }, print)], stats, skills, sheet));
+  }
+
+  // ---- カード画像 ----
+  async function showCard(c) {
+    const holder = h('div', { class: 'print', role: 'status' }, h('p', {}, 'カードを作っています…')), acts = h('div', { class: 'acts' });
+    const box = h('dialog', { class: 'picker carding', 'aria-label': `${c.call}のカード画像`, onclick: (e) => { if (e.target === box) box.close(); }, onclose: () => { box.remove(); URL.revokeObjectURL(url); } },
+      h('div', { class: 'picker-head' }, h('h2', {}, 'カード画像'), h('button', { class: 'link', type: 'button', onclick: () => box.close() }, 'とじる')), holder, acts);
+    let url = '';
+    document.body.append(box); box.showModal();
+    try {
+      const canvas = await Card.draw({
+        no: c.no, title: c.title, name: c.name, rank: c.rank, cost: c.costText,
+        elements: kinds(c).map((name) => { const e = elementOf(name); return { name, base: e.base, deep: e.deep, icon: e.icon && `images/el/${e.icon}.svg` }; }),
+        total: c.a ? c.a.total : null, place: places.total.get(c.id), count: places.total.size,
+        stats: STATS.map(([k, name]) => [name, c.stats[k]]),
+        skills: SLOTS.map(({ key, name }) => { const s = splitSkill(c.skills[key]); return s && { slot: name, name: s.name && `「${s.name}」`, desc: s.desc }; }).filter(Boolean),
+        art: artTries(c), date: new Date().toLocaleDateString('ja-JP'),
+      });
+      const blob = await new Promise((done, fail) => canvas.toBlob((b) => (b ? done(b) : fail(new Error('画像にできません'))), 'image/png'));
+      if (!box.open) return; // 作っているあいだに閉じた
+      url = URL.createObjectURL(blob);
+      const name = `${c.no}_${c.full.replace(/[\\/:*?"<>|\s]+/g, '_')}.png`, file = new File([blob], name, { type: 'image/png' });
+      const say = (b, text) => { const old = b.textContent; b.textContent = text; setTimeout(() => { b.textContent = old; }, 2500); };
+      holder.replaceChildren(h('img', { src: url, width: canvas.width, height: canvas.height, alt: `${c.full}のカード。ランク${c.rank}${c.a ? `、査定値${fmt(c.a.total)}` : ''}` }));
+      acts.append(...[
+        h('a', { class: 'btn', href: url, download: name }, '保存する'),
+        window.ClipboardItem && navigator.clipboard?.write && h('button', { class: 'btn line', type: 'button', onclick: async (e) => {
+          const b = e.currentTarget;
+          try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); say(b, 'コピーしました'); } catch { say(b, 'コピーできませんでした'); }
+        } }, 'コピーする'),
+        navigator.canShare?.({ files: [file] }) && h('button', { class: 'btn line', type: 'button', onclick: () => navigator.share({ files: [file] }).catch(() => { /* やめたとき */ }) }, '送る'),
+      ].filter(Boolean));
+    } catch {
+      holder.replaceChildren(h('p', {}, 'カードを作れませんでした。通信を確かめて、もう一度ためしてください。'));
+    }
   }
 
   const chartText = () => Object.entries(Satei.CHART).map(([from, to]) => `${from}→${to.join('・')}`).join('、');
