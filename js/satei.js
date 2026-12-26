@@ -238,6 +238,7 @@
     ['最大HPアップ', (e) => e.body > 1], ['移動速度アップ', (e) => e.speed > 1], ['スキルの再発動', (e) => e.again], ['再使用の短縮', (e) => e.faster],
     ['突進', (e) => e.go === 'dash'], ['後方への回避', (e) => e.go === 'back' || e.back], ['乗り物', (e) => e.go === 'ride'], ['壁', (e) => e.wall], ['毒', (e) => e.poison],
   ];
+  const ABILITY_NAMES = [...ABILITIES.map(([name]) => name), ...CONTROL.map(([, name]) => name), '攻撃力ダウン'];
   // そのキャラが持つ能力と属性 → [{ name, from, scale }]。同じものは1回だけ
   function traits(c) {
     const out = new Map(), put = (name, from, scale) => { if (!out.has(name)) out.set(name, { name, from, scale }); };
@@ -504,5 +505,5 @@
     return sorted;
   }
 
-  return { RULE, PARTS, SLOTS, INNATE, landed, detour, STATS, CHART, element, matchups, traits, census, splitSkill, readSkill, convert, assess, worth, rankBy };
+  return { RULE, PARTS, SLOTS, ABILITY_NAMES, INNATE, landed, detour, STATS, CHART, element, matchups, traits, census, splitSkill, readSkill, convert, assess, worth, rankBy };
 });

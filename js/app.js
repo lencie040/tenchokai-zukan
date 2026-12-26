@@ -88,7 +88,7 @@
       average[m.key] = r.length ? r.reduce((t, x) => t + x.value, 0) / r.length : 0;
     }
     statMax = Math.max(200, ...list.flatMap((c) => Object.values(c.stats).map((v) => v || 0)));
-    bouts.clear();
+    bouts.clear(); ideas = null;
   }
 
   const inScope = (c) => (!state.els.size || c.elements.some((e) => state.els.has(e))) && (!state.aura || c.aura === state.aura)
@@ -538,7 +538,7 @@
       h('p', { class: 'note' }, `かわした1秒・止めた1秒は${RULE.foe}ダメージと数えます。`, a.haste > 1.005 && `知能${c.stats.int}なので、スキルは${Math.round(a.haste * 100) / 100}倍の速さで使えます。`, 'くわしい決まりは', h('a', { href: '#satei' }, '査定のしくみ'), 'へ。'));
 
     return h('article', { class: 'chara', style: tint(c) },
-      h('div', { class: 'left' }, h('a', { class: 'back', href: from.hash || '#' }, `← ${{ '#ranking': 'ランキング', '#battle': '対戦予想' }[from.hash.split('-')[0]] || '図鑑'}へもどる`), stage,
+      h('div', { class: 'left' }, h('a', { class: 'back', href: from.hash || '#' }, `← ${{ '#ranking': 'ランキング', '#battle': '対戦予想', '#gaps': '空き枠さがし' }[from.hash.split('-')[0]] || '図鑑'}へもどる`), stage,
         h('nav', { class: 'pager', 'aria-label': '前後のキャラ' }, side(line[at - 1], 'prev', '←'), side(line[at + 1], 'next', '→'))),
       h('div', { class: 'panel sheet' }, intro, seal || [h('p', { class: 'note' }, 'ステータスの数値がそろうと、査定が表示されます。'), h('p', { class: 'acts' }, print)], stats, skills, sheet));
   }
@@ -762,6 +762,77 @@
   }
 
   // ---- 査定のしくみ ----
+  // ---- 空き枠さがし ----
+  let ideas = null; // いま出ているヒント。ほかのページから戻っても、同じものを出す
+  function gaps() {
+    const s = Gaps.survey(list, RANKS);
+    const free = () => h('b', { class: 'free' }, '空き');
+    const label = (els) => els.map((e) => h('span', { class: 'el', style: { '--c': elementOf(e).base } }, elementIcon(e), e));
+    const faces = (cs) => h('span', { class: 'faces' }, cs.map((c) => h('a', { href: '#' + c.no, title: c.call, 'aria-label': c.call, style: tint(c) }, h('span', { class: 'mini' }, art(c, 'thumb')))));
+    const statName = (k) => STATS.find(([key]) => key === k)[1];
+
+    // 次の1体のヒント
+    const cards = h('ul', { class: 'ideas', 'aria-live': 'polite' });
+    const deal = (els) => {
+      ideas = Gaps.hints(s, 3, { els });
+      show();
+    };
+    const show = () => cards.replaceChildren(...ideas.map((x) => {
+      const none = [!x.rank.owners.length && `${x.rank.rank}ランク`, `${x.elements.join('・')}${x.elements.length > 1 ? 'の組み合わせ' : 'だけの属性'}`, !x.power.owners.length && x.power.name].filter(Boolean);
+      return h('li', { style: tint({ elements: x.elements }) },
+        h('div', { class: 'who-is', 'aria-hidden': 'true' }, h('span', {}, '？')),
+        h('p', { class: 'meta' }, rankTag(x.rank.rank), x.cost !== null && h('span', { class: 'no' }, `コスト${x.cost.toFixed(1)}くらい`)),
+        h('p', { class: 'els' }, label(x.elements)),
+        h('h3', {}, `「${x.power.name}」の使い手`),
+        h('dl', {},
+          h('dt', {}, '持ち味'), h('dd', {}, `${statName(x.stat.key)}が高め`),
+          x.total !== null && [h('dt', {}, '査定の目安'), h('dd', {}, fmt(x.total))],
+          h('dt', {}, 'スキル文の例'), h('dd', {}, x.power.example)),
+        h('p', { class: 'why' }, `まだいない：${none.join('、')}`));
+    }));
+    if (ideas) show(); else deal();
+    const top = h('section', { class: 'panel' }, h('div', { class: 'top' }, h('h2', {}, '次の1体のヒント'), h('button', { class: 'btn', type: 'button', onclick: () => deal() }, 'ほかのヒント')), cards,
+      h('p', { class: 'note' }, 'まだ少ないものほど出やすくしています。', Gaps.TASTE.rest.length > 0 && `${Gaps.TASTE.rest.join('・')}ランクは特別枠なので出しません。`, 'スキル文の例は、そのままシートに書けば図鑑が読み取れます（数字は自由に変えられます）。ゲームでも使えるかどうかは別です。'));
+
+    // 属性の組み合わせ
+    const told = h('div', { class: 'told', role: 'status' }, h('p', {}, 'マスを押すと、だれがいるかが出ます。空いているマスからは、ヒントも作れます。'));
+    const cells = [];
+    const cell = (a, b) => {
+      const els = a === b ? [a] : [a, b], cs = s.pairs.get(Gaps.pairKey(a, b)) || [], name = els.length > 1 ? els.join('・') : `${a}だけ`;
+      const button = h('button', { type: 'button', class: cs.length ? 'full' : 'empty', style: tint({ elements: els }), 'aria-pressed': 'false', 'aria-label': `${name} ${cs.length}体`, onclick: () => {
+        cells.forEach((x) => x.setAttribute('aria-pressed', x === button));
+        told.replaceChildren(h('p', { class: 'els' }, label(els), h('b', {}, cs.length ? `${cs.length}体` : 'まだいません')),
+          cs.length ? h('p', { class: 'names' }, cs.map((c) => h('a', { href: '#' + c.no }, c.call)))
+            : h('button', { class: 'btn', type: 'button', onclick: () => { deal(els); top.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' }); } }, 'この属性でヒントを作る'));
+      } }, cs.length > 0 && [art(cs[0], 'thumb'), cs.length > 1 && h('b', {}, cs.length)]);
+      cells.push(button);
+      return h('td', {}, button);
+    };
+    const kindHead = (e, scope) => h('th', { scope }, elementIcon(e), h('span', {}, e));
+    const filled = [...s.pairs.keys()].length, all = s.kinds.length ** 2;
+    const pairs = h('section', { class: 'panel' }, h('h2', {}, '属性の組み合わせ', h('small', {}, `${all}マスのうち${all - filled}マスが空き`)),
+      h('p', { class: 'note' }, '攻撃の相性に使うのは1番めの属性だけなので、順番が逆なら別の組み合わせです。ななめのマスは、その属性だけのキャラです。'),
+      h('table', { class: 'pairs' }, h('thead', {}, h('tr', {}, h('td', {}, h('span', {}, '1番め↓'), h('span', {}, '2番め→')), s.kinds.map((e) => kindHead(e, 'col')))),
+        h('tbody', {}, s.kinds.map((a) => h('tr', {}, kindHead(a, 'row'), s.kinds.map((b) => cell(a, b)))))), told);
+
+    // ランクと持ち味
+    const span = (r) => (r.owners.length && Number.isFinite(r.low) ? `コスト${r.low === r.high ? r.low.toFixed(1) : `${r.low.toFixed(1)}〜${r.high.toFixed(1)}`}` : r.cost !== null ? `コスト${r.cost.toFixed(1)}くらい` : '');
+    const ranks = h('section', { class: 'panel' }, h('h2', {}, 'ランク'), h('ul', { class: 'counts' }, s.ranks.map((r) => h('li', {}, h('span', { class: 'key' }, rankTag(r.rank)), h('b', {}, `${r.owners.length}体`),
+      r.owners.length ? faces(r.owners) : h('span', {}, free()), h('small', {}, span(r))))));
+    const stats = h('section', { class: 'panel' }, h('h2', {}, '持ち味', h('small', {}, '平均とくらべて、いちばん高いステータス')), h('ul', { class: 'counts' }, s.stats.map((x) => h('li', {}, h('span', { class: 'key' }, statName(x.key)), h('b', {}, `${x.owners.length}体`),
+      x.owners.length ? faces(x.owners) : h('span', {}, free())))));
+
+    // 能力。少ないものから並べる
+    const groups = [...Gaps.GROUPS, 'そのほか'].map((g) => [g, s.abilities.filter((x) => x.group === g).sort((x, y) => x.owners.length - y.owners.length)]).filter(([, xs]) => xs.length);
+    const powers = h('section', { class: 'panel' }, h('h2', {}, '能力', h('small', {}, `${s.abilities.length}種類のうち${s.abilities.filter((x) => !x.owners.length).length}種類が空き`)),
+      h('div', { class: 'powers' }, groups.map(([g, xs]) => h('section', {}, h('h3', {}, g), h('ul', {}, xs.map((x) => h('li', { class: !x.owners.length && 'empty' },
+        h('p', {}, h('b', {}, x.name), x.owners.length ? h('small', {}, `${x.owners.length}体`) : free()),
+        x.owners.length ? faces(x.owners) : h('p', { class: 'eg' }, x.example))))))));
+
+    return h('div', { class: 'gaps' }, h('header', { class: 'head' }, h('h1', {}, '空き枠さがし'), h('p', {}, `いまいる${s.size}体を数えて、まだ少ないところを見つけます。`)),
+      top, pairs, h('div', { class: 'halves' }, ranks, stats), powers);
+  }
+
   function about() {
     const cd = RULE.cooldown, total = RULE.foe * RULE.time;
     const rows = (items) => h('dl', { class: 'rules' }, items.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]));
@@ -858,7 +929,7 @@
     if (hash === 'main') { main.focus(); return; }
     const c = /^\d+$/.test(hash) && list.find((x) => x.id === Number(hash));
     const [name, sub, other] = hash.split('-');
-    page = c ? 'chara' : { ranking: 'ranking', battle: 'battle', satei: 'about' }[name] || 'shelf';
+    page = c ? 'chara' : { ranking: 'ranking', battle: 'battle', satei: 'about', gaps: 'gaps' }[name] || 'shelf';
     if (page === 'ranking') state.metric = metricOf(sub) ? sub : 'total';
     tools = body = null;
     $('dialog')?.close(); // キャラを選ぶ窓を開いたまま「戻る」を押したとき
@@ -874,6 +945,9 @@
       main.replaceChildren(battle(pair));
       main.querySelectorAll('.arena, .chart').forEach((el) => { fit.observe(el); });
       document.title = `${pair ? `${pair[0].call} 対 ${pair[1].call}の予想` : '対戦予想'} | 天鳥界キャラクター図鑑`;
+    } else if (page === 'gaps') {
+      main.replaceChildren(gaps());
+      document.title = '空き枠さがし | 天鳥界キャラクター図鑑';
     } else if (page === 'about') {
       main.replaceChildren(about());
       document.title = '査定のしくみ | 天鳥界キャラクター図鑑';
